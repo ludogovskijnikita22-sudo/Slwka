@@ -8,8 +8,12 @@ import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiWorldSelection;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.GuiOpenEvent;
@@ -21,6 +25,7 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.InputEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.Color;
@@ -43,7 +48,7 @@ public class FuncorVisuals {
     static final Minecraft mc = Minecraft.getMinecraft();
 
     // ------------------------------------------------------------------
-    // Модули (рабочий только Auto Sprint, остальные - просто оформление)
+    // Модули (рабочий только Auto Sprint, остальные - оформление)
     // ------------------------------------------------------------------
 
     public enum Category {
@@ -75,6 +80,13 @@ public class FuncorVisuals {
     }
 
     static final List<Module> MODULES = new ArrayList<Module>();
+
+    // у этих пунктов справа рисуем три точки (как на образце)
+    static final String DOTS = "|Attack Aura|Auto Explosion|Auto Swap|Auto Totem|Fast Bow|Hit Boxes|No Velocity|Trigger Bot"
+            + "|Auto Jump|Auto Sprint|Elytra Flight|Flight|Free Camera|No Slow|Speed"
+            + "|Pearl Prediction|Removals|Tags|Third Person|Tracers|Trails|View Model"
+            + "|Auto Armor|Auto Eat|Auto Eat GApple|Auto Fish|Auto Potion|Auto Respawn|Auto Tool|Blink|Chest Stealer"
+            + "|Click Friend|Elytra Helper|Exp Bottle Filling|Funtime Helper|Multi Actions|";
 
     static Module add(Module m) {
         MODULES.add(m);
@@ -126,7 +138,7 @@ public class FuncorVisuals {
     static final KeyBinding GUI_KEY = new KeyBinding("Open menu", Keyboard.KEY_RSHIFT, "FuncorVisuals");
 
     // ------------------------------------------------------------------
-    // Инициализация и события
+    // События
     // ------------------------------------------------------------------
 
     @Mod.EventHandler
@@ -158,61 +170,142 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Гладкий шрифт (через java.awt). Если AWT недоступен - обычный шрифт игры.
+    // Рисование в РЕАЛЬНЫХ пикселях экрана (без крупной сетки игры),
+    // поэтому углы и текст получаются гладкими.
     // ------------------------------------------------------------------
 
-    static final int UI = 0, TITLE = 1, BIG = 2;
-    static final SmoothFont[] FONTS = new SmoothFont[3];
-    static boolean fontsTried;
+    static int sf = 1; // масштаб интерфейса игры
 
-    static void initFonts() {
-        if (fontsTried) return;
-        fontsTried = true;
-        try {
-            FONTS[UI] = new SmoothFont(10, 0);     // 0 = PLAIN
-            FONTS[TITLE] = new SmoothFont(13, 1);  // 1 = BOLD
-            FONTS[BIG] = new SmoothFont(28, 1);
-        } catch (Throwable t) {
-            FONTS[UI] = FONTS[TITLE] = FONTS[BIG] = null;
+    static void updateScale() {
+        sf = Math.max(1, new ScaledResolution(mc).getScaleFactor());
+    }
+
+    static void rawBegin() {
+        GlStateManager.pushMatrix();
+        GlStateManager.scale(1f / sf, 1f / sf, 1f);
+    }
+
+    static void rawEnd() {
+        GlStateManager.popMatrix();
+    }
+
+    // Скруглённый прямоугольник (с лёгким сглаживанием краёв)
+    static void rrect(float x1, float y1, float x2, float y2, float r, int color) {
+        r = Math.min(r, Math.min(x2 - x1, y2 - y1) / 2f);
+        fan(x1, y1, x2, y2, r, color);
+        int fa = ((color >>> 24) & 255) * 2 / 5;
+        if (fa > 0) {
+            fan(x1 - 0.6f, y1 - 0.6f, x2 + 0.6f, y2 + 0.6f, r + 0.6f, (fa << 24) | (color & 0xFFFFFF));
         }
     }
 
-    static void text(int f, String s, int x, int cy, int color) {
-        initFonts();
-        if (FONTS[f] != null) FONTS[f].draw(s, x, cy, color);
-        else mc.fontRenderer.drawString(s, x, cy - 4, color);
+    static void fan(float x1, float y1, float x2, float y2, float r, int color) {
+        float a = ((color >>> 24) & 255) / 255f;
+        float rr = ((color >> 16) & 255) / 255f;
+        float gg = ((color >> 8) & 255) / 255f;
+        float bb = (color & 255) / 255f;
+
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager.color(rr, gg, bb, a);
+
+        Tessellator ts = Tessellator.getInstance();
+        BufferBuilder b = ts.getBuffer();
+        b.begin(GL11.GL_TRIANGLE_FAN, DefaultVertexFormats.POSITION);
+        b.pos((x1 + x2) / 2f, (y1 + y2) / 2f, 0).endVertex();
+
+        int seg = 10;
+        float[][] corners = {
+                {x2 - r, y1 + r, -90f}, {x2 - r, y2 - r, 0f}, {x1 + r, y2 - r, 90f}, {x1 + r, y1 + r, 180f}
+        };
+        for (float[] k : corners) {
+            for (int i = 0; i <= seg; i++) {
+                double ang = Math.toRadians(k[2] + 90.0 * i / seg);
+                b.pos(k[0] + r * Math.cos(ang), k[1] + r * Math.sin(ang), 0).endVertex();
+            }
+        }
+        b.pos(x2 - r, y1, 0).endVertex();
+        ts.draw();
+
+        GlStateManager.color(1f, 1f, 1f, 1f);
+        GlStateManager.enableTexture2D();
     }
 
-    static void textC(int f, String s, int cx, int cy, int color) {
-        initFonts();
-        if (FONTS[f] != null) {
-            FONTS[f].draw(s, cx - FONTS[f].width(s) / 2, cy, color);
-        } else {
-            mc.fontRenderer.drawString(s, cx - mc.fontRenderer.getStringWidth(s) / 2, cy - 4, color);
+    // ------------------------------------------------------------------
+    // Гладкий шрифт (java.awt). Если AWT недоступен - обычный шрифт игры.
+    // ------------------------------------------------------------------
+
+    static final Map<String, SmoothFont> FONTS = new HashMap<String, SmoothFont>();
+    static boolean awtBroken;
+
+    static SmoothFont font(int px, int style) {
+        if (awtBroken) return null;
+        String key = px + "_" + style;
+        SmoothFont f = FONTS.get(key);
+        if (f == null) {
+            try {
+                f = new SmoothFont(px, style);
+                FONTS.put(key, f);
+            } catch (Throwable t) {
+                awtBroken = true;
+                return null;
+            }
         }
+        return f;
     }
+
+    // Текст: x - левый край, cy - вертикальный центр (в пикселях экрана)
+    static void rtext(int px, int style, String s, int x, int cy, int color) {
+        SmoothFont f = font(px, style);
+        if (f != null && f.draw(s, x, cy, color)) return;
+        float sc = px / 9f;
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(x, cy - 4f * sc, 0);
+        GlStateManager.scale(sc, sc, 1f);
+        mc.fontRenderer.drawString(s, 0, 0, color);
+        GlStateManager.popMatrix();
+    }
+
+    static int rtextW(int px, int style, String s) {
+        SmoothFont f = font(px, style);
+        if (f != null) {
+            int w = f.width(s);
+            if (w >= 0) return w;
+        }
+        return (int) (mc.fontRenderer.getStringWidth(s) * px / 9f);
+    }
+
+    static void rtextC(int px, int style, String s, int cx, int cy, int color) {
+        rtext(px, style, s, cx - rtextW(px, style, s) / 2, cy, color);
+    }
+
+    static int fontCounter;
 
     static class SmoothFont {
-        static final int SS = 2; // рисуем в 2 раза крупнее и сжимаем - получается гладко
+        static final int PAD = 2;
 
         final java.awt.Font font;
+        final int px;
         boolean ok = true;
-        int counter;
         final Map<String, Tex> cache = new HashMap<String, Tex>();
 
         static class Tex {
             final ResourceLocation loc;
-            final int w, h;
+            final int w, h, asc;
 
-            Tex(ResourceLocation loc, int w, int h) {
+            Tex(ResourceLocation loc, int w, int h, int asc) {
                 this.loc = loc;
                 this.w = w;
                 this.h = h;
+                this.asc = asc;
             }
         }
 
-        SmoothFont(int size, int style) {
-            font = new java.awt.Font("SansSerif", style, size * SS);
+        SmoothFont(int px, int style) {
+            this.px = px;
+            this.font = new java.awt.Font("SansSerif", style, px);
         }
 
         Tex get(String s) {
@@ -223,12 +316,10 @@ public class FuncorVisuals {
                 Graphics2D g = m.createGraphics();
                 g.setFont(font);
                 FontMetrics fm = g.getFontMetrics();
-                int w = Math.max(1, fm.stringWidth(s)) + 4;
-                int h = fm.getHeight() + 4;
+                int w = Math.max(1, fm.stringWidth(s)) + PAD * 2;
+                int h = fm.getHeight() + PAD * 2;
                 int asc = fm.getAscent();
                 g.dispose();
-                w += w & 1;
-                h += h & 1;
 
                 BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
                 Graphics2D g2 = img.createGraphics();
@@ -237,16 +328,16 @@ public class FuncorVisuals {
                 g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
                 g2.setFont(font);
                 g2.setColor(Color.WHITE);
-                g2.drawString(s, 2, 2 + asc);
+                g2.drawString(s, PAD, PAD + asc);
                 g2.dispose();
 
                 DynamicTexture dt = new DynamicTexture(img);
-                ResourceLocation loc = mc.getTextureManager().getDynamicTextureLocation("fvfont" + (counter++), dt);
+                ResourceLocation loc = mc.getTextureManager().getDynamicTextureLocation("fvfont" + (fontCounter++), dt);
                 GlStateManager.bindTexture(dt.getGlTextureId());
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
 
-                t = new Tex(loc, w, h);
+                t = new Tex(loc, w, h, asc);
                 cache.put(s, t);
                 return t;
             } catch (Throwable ex) {
@@ -257,18 +348,14 @@ public class FuncorVisuals {
 
         int width(String s) {
             Tex t = get(s);
-            if (t == null) return mc.fontRenderer.getStringWidth(s);
-            return (t.w - 4) / SS;
+            return t == null ? -1 : t.w - PAD * 2;
         }
 
-        void draw(String s, int x, int cy, int color) {
+        boolean draw(String s, int x, int cy, int color) {
             Tex t = get(s);
-            if (t == null) {
-                mc.fontRenderer.drawString(s, x, cy - 4, color);
-                return;
-            }
-            int dw = t.w / SS, dh = t.h / SS;
-            float a = ((color >> 24) & 255) / 255f;
+            if (t == null) return false;
+
+            float a = ((color >>> 24) & 255) / 255f;
             float r = ((color >> 16) & 255) / 255f;
             float g = ((color >> 8) & 255) / 255f;
             float b = (color & 255) / 255f;
@@ -278,89 +365,112 @@ public class FuncorVisuals {
             GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
             GlStateManager.color(r, g, b, a);
             mc.getTextureManager().bindTexture(t.loc);
-            Gui.drawScaledCustomSizeModalRect(x - 1, cy - dh / 2, 0, 0, t.w, t.h, dw, dh, t.w, t.h);
-            GlStateManager.color(1f, 1f, 1f, 1f);
-        }
-    }
 
-    // Прямоугольник со скруглёнными углами
-    static void rrect(int x1, int y1, int x2, int y2, int r, int color) {
-        Gui.drawRect(x1, y1 + r, x2, y2 - r, color);
-        for (int i = 0; i < r; i++) {
-            double d = r - i - 0.5;
-            int inset = (int) Math.round(r - Math.sqrt(r * r - d * d));
-            Gui.drawRect(x1 + inset, y1 + i, x2 - inset, y1 + i + 1, color);
-            Gui.drawRect(x1 + inset, y2 - i - 1, x2 - inset, y2 - i, color);
+            // середина заглавных букв попадает ровно на cy
+            int top = cy + Math.round(0.36f * px) - PAD - t.asc;
+            Gui.drawScaledCustomSizeModalRect(x - PAD, top, 0, 0, t.w, t.h, t.w, t.h, t.w, t.h);
+            GlStateManager.color(1f, 1f, 1f, 1f);
+            return true;
         }
     }
 
     // ------------------------------------------------------------------
-    // ClickGUI (5 колонок)
+    // ClickGUI. Размеры взяты с образца (кадр 792x387) и масштабируются
+    // под ваш экран.
     // ------------------------------------------------------------------
 
     public static class ClickGui extends GuiScreen {
-        static final int HEAD = 22, ROW = 14, GAP = 8, TOP = 20;
+        // размеры образца
+        static final float PANEL_W = 140, GAP = 9, HEAD = 29, ROW = 24, BOTTOM = 9;
+        static final float SEARCH_W = 143, SEARCH_H = 28;
 
-        int panelW() {
-            return Math.max(60, Math.min(104, (width - 24 - 4 * GAP) / 5));
-        }
+        float s, pw, gap, x0, top;
+        int uiPx, titlePx;
 
-        int startX() {
-            return (width - (5 * panelW() + 4 * GAP)) / 2;
+        void compute() {
+            float W = mc.displayWidth, H = mc.displayHeight;
+            s = Math.min(W / 792f, H / 387f);
+            pw = PANEL_W * s;
+            gap = GAP * s;
+            x0 = (W - (5 * pw + 4 * gap)) / 2f;
+            float tallest = HEAD + 13 * ROW + BOTTOM;
+            float block = tallest + 14 + SEARCH_H;
+            top = Math.max(8 * s, (H - block * s) / 2f);
+            uiPx = Math.round(10f * s);
+            titlePx = Math.round(12.5f * s);
         }
 
         @Override
-        public void drawScreen(int mx, int my, float pt) {
-            Gui.drawRect(0, 0, width, height, 0x66000000);
-            int pw = panelW();
-            int x = startX();
+        public void drawScreen(int mxGui, int myGui, float pt) {
+            updateScale();
+            compute();
+            int mx = Mouse.getX();
+            int my = mc.displayHeight - Mouse.getY() - 1;
 
+            rawBegin();
+            float x = x0;
             for (Category c : Category.values()) {
                 List<Module> ms = of(c);
-                int h = HEAD + ms.size() * ROW + 6;
-                rrect(x, TOP, x + pw, TOP + h, 5, 0xF2121526);
-                textC(TITLE, c.label, x + pw / 2, TOP + HEAD / 2 + 1, 0xFFFFFFFF);
+                float h = (HEAD + ms.size() * ROW + BOTTOM) * s;
+                rrect(x, top, x + pw, top + h, 8 * s, 0xF2111329);
+                rtextC(titlePx, 0, c.label, Math.round(x + pw / 2f), Math.round(top + 14 * s), 0xFFFFFFFF);
 
-                int ry = TOP + HEAD;
+                int i = 0;
                 for (Module m : ms) {
-                    boolean hover = mx >= x + 4 && mx <= x + pw - 4 && my >= ry && my < ry + ROW - 1;
+                    float cy = top + (HEAD + i * ROW + 12) * s;
+                    float ry1 = cy - 10 * s, ry2 = cy + 10 * s;
+                    boolean hover = mx >= x && mx <= x + pw && my >= ry1 && my <= ry2;
                     if (m.enabled) {
-                        rrect(x + 4, ry, x + pw - 4, ry + ROW - 1, 3, 0xFF2A3060);
+                        rrect(x + 8 * s, ry1, x + pw - 8 * s, ry2, 4 * s, 0xFF1F2349);
                     } else if (hover) {
-                        rrect(x + 4, ry, x + pw - 4, ry + ROW - 1, 3, 0xFF1A1E3C);
+                        rrect(x + 8 * s, ry1, x + pw - 8 * s, ry2, 4 * s, 0xFF171A38);
                     }
-                    text(UI, m.name, x + 9, ry + (ROW - 1) / 2, m.enabled ? 0xFFFFFFFF : 0xFFC9CCDD);
-                    ry += ROW;
+                    rtext(uiPx, 0, m.name, Math.round(x + 16 * s), Math.round(cy),
+                            m.enabled ? 0xFFFFFFFF : 0xFFDADDEB);
+
+                    if (DOTS.contains("|" + m.name + "|")) {
+                        float d = 2.2f * s;
+                        for (int k = 0; k < 3; k++) {
+                            float dx = x + pw - 26 * s + k * 4.6f * s;
+                            rrect(dx, cy - d / 2f, dx + d, cy + d / 2f, d / 2f, 0xFFA3A8C0);
+                        }
+                    }
+                    i++;
                 }
-                x += pw + GAP;
+                x += pw + gap;
             }
 
             // Поле поиска (только оформление)
-            int sw = 130, sh = 16;
-            int sx = (width - sw) / 2, sy = height - 28;
-            rrect(sx, sy, sx + sw, sy + sh, 5, 0xF2121526);
-            text(UI, "Поиск", sx + 8, sy + sh / 2, 0xFF8A8FA8);
-
-            super.drawScreen(mx, my, pt);
+            float sw = SEARCH_W * s, sh = SEARCH_H * s;
+            float sx = (mc.displayWidth - sw) / 2f;
+            float sy = top + (HEAD + 13 * ROW + BOTTOM + 14) * s;
+            rrect(sx, sy, sx + sw, sy + sh, 7 * s, 0xF2111329);
+            rtext(uiPx, 0, "Поиск", Math.round(sx + 8 * s), Math.round(sy + sh / 2f), 0xFF9096AD);
+            rawEnd();
         }
 
         @Override
-        protected void mouseClicked(int mx, int my, int button) throws IOException {
-            super.mouseClicked(mx, my, button);
+        protected void mouseClicked(int mxGui, int myGui, int button) throws IOException {
+            super.mouseClicked(mxGui, myGui, button);
             if (button != 0) return;
 
-            int pw = panelW();
-            int x = startX();
+            updateScale();
+            compute();
+            int mx = Mouse.getEventX();
+            int my = mc.displayHeight - Mouse.getEventY() - 1;
+
+            float x = x0;
             for (Category c : Category.values()) {
-                int ry = TOP + HEAD;
+                int i = 0;
                 for (Module m : of(c)) {
-                    if (mx >= x + 4 && mx <= x + pw - 4 && my >= ry && my < ry + ROW - 1) {
+                    float cy = top + (HEAD + i * ROW + 12) * s;
+                    if (mx >= x && mx <= x + pw && my >= cy - 10 * s && my <= cy + 10 * s) {
                         m.toggle();
                         return;
                     }
-                    ry += ROW;
+                    i++;
                 }
-                x += pw + GAP;
+                x += pw + gap;
             }
         }
 
@@ -409,20 +519,25 @@ public class FuncorVisuals {
 
         @Override
         public void drawScreen(int mx, int my, float pt) {
-            drawGradientRect(0, 0, width, height, 0xFF040509, 0xFF1A1C26);
+            updateScale();
+            int W = mc.displayWidth, H = mc.displayHeight;
+
+            rawBegin();
+            drawGradientRect(0, 0, W, H, 0xFF040509, 0xFF1A1C26);
 
             Random r = new Random(1337);
             long t = Minecraft.getSystemTime();
-            for (int i = 0; i < 220; i++) {
-                int sx = r.nextInt(Math.max(width, 1));
-                int sy = r.nextInt(Math.max(height, 1));
+            int star = Math.max(2, sf);
+            for (int i = 0; i < 260; i++) {
+                int sx = r.nextInt(Math.max(W, 1));
+                int sy = r.nextInt(Math.max(H, 1));
                 int base = 70 + r.nextInt(150);
                 int tw = (int) (Math.sin(t / 600.0 + i) * 35);
                 int v = Math.max(0, Math.min(255, base + tw));
-                Gui.drawRect(sx, sy, sx + 1, sy + 1, 0xFF000000 | (v << 16) | (v << 8) | v);
+                Gui.drawRect(sx, sy, sx + star, sy + star, 0xFF000000 | (v << 16) | (v << 8) | v);
             }
-
-            textC(BIG, "FuncorVisuals", width / 2, height / 2 - 40, 0xFFFFFFFF);
+            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 40f * sf), 0xFFFFFFFF);
+            rawEnd();
 
             super.drawScreen(mx, my, pt);
         }
@@ -441,11 +556,18 @@ public class FuncorVisuals {
         @Override
         public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
             if (!visible) return;
+            updateScale();
             hovered = mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
+
+            float x1 = x * sf, y1 = y * sf, x2 = (x + width) * sf, y2 = (y + height) * sf;
+            float th = Math.max(1.5f, sf * 0.5f);
             int border = hovered ? 0xFFFFFFFF : 0xFF8A8F9C;
-            rrect(x, y, x + width, y + height, 4, border);
-            rrect(x + 1, y + 1, x + width - 1, y + height - 1, 3, hovered ? 0xFF1E202D : 0xFF0B0C12);
-            textC(UI, displayString, x + width / 2, y + height / 2, border);
+
+            rawBegin();
+            rrect(x1, y1, x2, y2, 4 * sf, border);
+            rrect(x1 + th, y1 + th, x2 - th, y2 - th, 4 * sf - th, hovered ? 0xFF1E202D : 0xFF0B0C12);
+            rtextC(Math.round(8.5f * sf), 0, displayString, Math.round((x1 + x2) / 2f), Math.round((y1 + y2) / 2f), border);
+            rawEnd();
         }
     }
 }
