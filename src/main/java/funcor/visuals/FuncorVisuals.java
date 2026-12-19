@@ -15,7 +15,6 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.ItemCameraTransforms;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -23,9 +22,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatAllowedCharacters;
-import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
@@ -37,7 +34,6 @@ import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderLivingEvent;
-import net.minecraftforge.client.event.RenderSpecificHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
@@ -177,7 +173,7 @@ public class FuncorVisuals {
     // ------------------------------------------------------------------
 
     public enum Category {
-        COMBAT("Combat"), MOVEMENT("Movement"), VISUALS("Visuals"),
+        MOVEMENT("Movement"), VISUALS("Visuals"),
         PLAYER("Player"), MISC("Misc");
 
         final String label;
@@ -368,26 +364,6 @@ public class FuncorVisuals {
                 mc.world.setRainStrength(0f);
                 mc.world.setThunderStrength(0f);
             }
-        }
-    });
-
-    static final Module SWING_ANIM = add(new Module("SwingAnimation", Category.VISUALS) {
-        {
-            enabled = true;
-            settings.add(Setting.number("Angle", 0f, 180f, 5f, 60f));
-            settings.add(Setting.number("Offset X", -1f, 1f, 0.01f, 0f));
-            settings.add(Setting.number("Offset Y", -1f, 1f, 0.01f, 0f));
-            settings.add(Setting.number("Offset Z", -1f, 1f, 0.01f, 0f));
-        }
-    });
-
-    static final Module VIEW_MODEL = add(new Module("ViewModel", Category.VISUALS) {
-        {
-            enabled = true;
-            settings.add(Setting.number("Offset X", -1f, 1f, 0.01f, 0f));
-            settings.add(Setting.number("Offset Y", -1f, 1f, 0.01f, 0f));
-            settings.add(Setting.number("Offset Z", -1f, 1f, 0.01f, 0f));
-            settings.add(Setting.number("Scale", 0.3f, 2.0f, 0.05f, 1f));
         }
     });
 
@@ -802,54 +778,6 @@ public class FuncorVisuals {
     @SubscribeEvent
     public void onSpecialPre(RenderLivingEvent.Specials.Pre e) {
         if (NAMETAGS.enabled) e.setCanceled(true);
-    }
-
-    // ------------------------------------------------------------------
-    // Hand render: SwingAnimation + ViewModel
-    // ------------------------------------------------------------------
-
-    @SubscribeEvent
-    public void onRenderSpecificHand(RenderSpecificHandEvent event) {
-        if (event.getHand() != EnumHand.MAIN_HAND) return;
-        if (!SWING_ANIM.enabled && !VIEW_MODEL.enabled) return;
-
-        ItemStack stack = event.getItemStack();
-        if (stack == null || stack.isEmpty()) return;
-
-        event.setCanceled(true);
-
-        float pt = event.getPartialTicks();
-        float swing = mc.player.getSwingProgress(pt);
-
-        float offX = 0f, offY = 0f, offZ = 0f, scale = 1f, swingAngle = 0f;
-
-        if (VIEW_MODEL.enabled) {
-            offX = VIEW_MODEL.getNum("Offset X", 0f);
-            offY = VIEW_MODEL.getNum("Offset Y", 0f);
-            offZ = VIEW_MODEL.getNum("Offset Z", 0f);
-            scale = VIEW_MODEL.getNum("Scale", 1f);
-        }
-        if (SWING_ANIM.enabled) {
-            swingAngle = SWING_ANIM.getNum("Angle", 60f);
-            offX += SWING_ANIM.getNum("Offset X", 0f);
-            offY += SWING_ANIM.getNum("Offset Y", 0f);
-            offZ += SWING_ANIM.getNum("Offset Z", 0f);
-        }
-
-        GlStateManager.pushMatrix();
-        GlStateManager.translate(0.56f + offX, -0.52f + offY, -0.72f + offZ);
-
-        if (swing > 0f && swingAngle != 0f) {
-            GlStateManager.rotate(-swing * swingAngle, 0f, 1f, 0f);
-            GlStateManager.rotate(-swing * swingAngle * 0.3f, 1f, 0f, 0f);
-        }
-
-        GlStateManager.scale(scale, scale, scale);
-
-        mc.getItemRenderer().renderItem(mc.player, stack,
-                ItemCameraTransforms.TransformType.FIRST_PERSON_RIGHT_HAND);
-
-        GlStateManager.popMatrix();
     }
 
     // ------------------------------------------------------------------
