@@ -1,5 +1,7 @@
 package funcor.visuals;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
@@ -13,6 +15,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.ItemCameraTransforms;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
@@ -20,7 +23,9 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatAllowedCharacters;
+import net.minecraft.util.EnumHand;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
@@ -32,18 +37,21 @@ import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderLivingEvent;
+import net.minecraftforge.client.event.RenderSpecificHandEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.InputEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.util.glu.GLU;
 
@@ -56,6 +64,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
@@ -293,13 +302,6 @@ public class FuncorVisuals {
         {
             enabled = true;
         }
-
-        @Override void onTick() {
-            if (mc.world == null) return;
-            mc.world.setRainStrength(0f);
-            mc.world.setThunderStrength(0f);
-            mc.world.setWorldTime(6000L);
-        }
     });
 
     static final Module NORENDER = add(new Module("NoRender", Category.VISUALS) {
@@ -347,6 +349,62 @@ public class FuncorVisuals {
         }
     });
 
+    static final Module CUSTOM_WORLD = add(new Module("CustomWorld", Category.VISUALS) {
+        {
+            enabled = true;
+            settings.add(Setting.bool("Time Control", true));
+            settings.add(Setting.number("Time", 0f, 24000f, 100f, 6000f));
+            settings.add(Setting.bool("No Weather", true));
+        }
+
+        @Override void onTick() {
+            if (mc.world == null) return;
+            if (getBool("Time Control", true)) {
+                mc.world.setWorldTime((long) getNum("Time", 6000f));
+            }
+            if (getBool("No Weather", true)) {
+                mc.world.setRainStrength(0f);
+                mc.world.setThunderStrength(0f);
+            }
+        }
+    });
+
+    static final Module SWING_ANIM = add(new Module("SwingAnimation", Category.VISUALS) {
+        {
+            enabled = true;
+            settings.add(Setting.number("Angle", 0f, 180f, 5f, 60f));
+            settings.add(Setting.number("Offset X", -1f, 1f, 0.01f, 0f));
+            settings.add(Setting.number("Offset Y", -1f, 1f, 0.01f, 0f));
+            settings.add(Setting.number("Offset Z", -1f, 1f, 0.01f, 0f));
+        }
+    });
+
+    static final Module VIEW_MODEL = add(new Module("ViewModel", Category.VISUALS) {
+        {
+            enabled = true;
+            settings.add(Setting.number("Offset X", -1f, 1f, 0.01f, 0f));
+            settings.add(Setting.number("Offset Y", -1f, 1f, 0.01f, 0f));
+            settings.add(Setting.number("Offset Z", -1f, 1f, 0.01f, 0f));
+            settings.add(Setting.number("Scale", 0.3f, 2.0f, 0.05f, 1f));
+        }
+    });
+
+    static final Module PARTICLES = add(new Module("Particles", Category.VISUALS) {
+        {
+            enabled = true;
+            settings.add(Setting.number("Rate", 0f, 20f, 1f, 6f));
+            settings.add(Setting.number("Life", 200f, 5000f, 100f, 2000f));
+        }
+    });
+
+    static final Module JUMP_CIRCLES = add(new Module("JumpCircles", Category.VISUALS) {
+        {
+            enabled = true;
+            settings.add(Setting.number("Size", 0.5f, 4f, 0.1f, 1.6f));
+            settings.add(Setting.number("Life", 200f, 2000f, 100f, 900f));
+        }
+    });
+
     static final Module THEMES_MOD = add(new Module("Themes", Category.MISC) {
         {
             enabled = true;
@@ -374,6 +432,67 @@ public class FuncorVisuals {
         if (CUSTOM_SKY.enabled) CUSTOM_SKY.onEnable();
         Setting st = THEMES_MOD.findSetting("Theme");
         if (st != null) st.cycleIndex = themeIndex;
+    }
+
+    @Mod.EventHandler
+    public void postInit(FMLPostInitializationEvent e) {
+        try {
+            setWindowIcon();
+        } catch (Throwable ignored) {}
+    }
+
+    // ------------------------------------------------------------------
+    // Иконка окна
+    // ------------------------------------------------------------------
+
+    static void setWindowIcon() {
+        int size = 32;
+        BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                float t = (x + y) / (float) (size * 2 - 2);
+                int r = (int) (10 + (140 - 10) * t);
+                int g = (int) (11 + (155 - 11) * t);
+                int b = (int) (18 + (255 - 18) * t);
+                img.setRGB(x, y, 0xFF000000 | (r << 16) | (g << 8) | b);
+            }
+        }
+        Graphics2D g2 = img.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g2.setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 18));
+        g2.setColor(Color.WHITE);
+        FontMetrics fm = g2.getFontMetrics();
+        String txt = "FV";
+        int tx = (size - fm.stringWidth(txt)) / 2;
+        int ty = (size + fm.getAscent() - fm.getDescent()) / 2;
+        g2.drawString(txt, tx, ty);
+        g2.dispose();
+
+        ByteBuffer big = toIconBuffer(img, size);
+
+        BufferedImage small = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D gs = small.createGraphics();
+        gs.drawImage(img, 0, 0, 16, 16, null);
+        gs.dispose();
+        ByteBuffer smallBuf = toIconBuffer(small, 16);
+
+        try {
+            Display.setIcon(new ByteBuffer[]{smallBuf, big});
+        } catch (Throwable ignored) {}
+    }
+
+    static ByteBuffer toIconBuffer(BufferedImage img, int size) {
+        int[] pixels = img.getRGB(0, 0, size, size, null, 0, size);
+        ByteBuffer buf = BufferUtils.createByteBuffer(size * size * 4);
+        for (int px : pixels) {
+            buf.put((byte) ((px >> 16) & 0xFF));
+            buf.put((byte) ((px >> 8) & 0xFF));
+            buf.put((byte) (px & 0xFF));
+            buf.put((byte) ((px >> 24) & 0xFF));
+        }
+        buf.flip();
+        return buf;
     }
 
     @SubscribeEvent
@@ -412,6 +531,8 @@ public class FuncorVisuals {
         for (Module m : MODULES) {
             if (m.enabled) m.onTick();
         }
+        updateParticles();
+        updateJumpCircles();
     }
 
     // ------------------------------------------------------------------
@@ -682,18 +803,76 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // World render: Custom Sky + NameTags
+    // Hand render: SwingAnimation + ViewModel
+    // ------------------------------------------------------------------
+
+    @SubscribeEvent
+    public void onRenderSpecificHand(RenderSpecificHandEvent event) {
+        if (event.getHand() != EnumHand.MAIN_HAND) return;
+        if (!SWING_ANIM.enabled && !VIEW_MODEL.enabled) return;
+
+        ItemStack stack = event.getItemStack();
+        if (stack == null || stack.isEmpty()) return;
+
+        event.setCanceled(true);
+
+        float pt = event.getPartialTicks();
+        float swing = mc.player.getSwingProgress(pt);
+
+        float offX = 0f, offY = 0f, offZ = 0f, scale = 1f, swingAngle = 0f;
+
+        if (VIEW_MODEL.enabled) {
+            offX = VIEW_MODEL.getNum("Offset X", 0f);
+            offY = VIEW_MODEL.getNum("Offset Y", 0f);
+            offZ = VIEW_MODEL.getNum("Offset Z", 0f);
+            scale = VIEW_MODEL.getNum("Scale", 1f);
+        }
+        if (SWING_ANIM.enabled) {
+            swingAngle = SWING_ANIM.getNum("Angle", 60f);
+            offX += SWING_ANIM.getNum("Offset X", 0f);
+            offY += SWING_ANIM.getNum("Offset Y", 0f);
+            offZ += SWING_ANIM.getNum("Offset Z", 0f);
+        }
+
+        GlStateManager.pushMatrix();
+        GlStateManager.translate(0.56f + offX, -0.52f + offY, -0.72f + offZ);
+
+        if (swing > 0f && swingAngle != 0f) {
+            GlStateManager.rotate(-swing * swingAngle, 0f, 1f, 0f);
+            GlStateManager.rotate(-swing * swingAngle * 0.3f, 1f, 0f, 0f);
+        }
+
+        GlStateManager.scale(scale, scale, scale);
+
+        mc.getItemRenderer().renderItem(mc.player, stack,
+                ItemCameraTransforms.TransformType.FIRST_PERSON_RIGHT_HAND);
+
+        GlStateManager.popMatrix();
+    }
+
+    // ------------------------------------------------------------------
+    // World render: Custom Sky + NameTags + Particles + JumpCircles
     // ------------------------------------------------------------------
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (mc.player == null || mc.world == null) return;
 
+        skyViewerX = mc.getRenderManager().viewerPosX;
+        skyViewerY = mc.getRenderManager().viewerPosY;
+        skyViewerZ = mc.getRenderManager().viewerPosZ;
+
         if (CUSTOM_SKY.enabled) {
             renderCustomSky(event.getPartialTicks());
         }
         if (NAMETAGS.enabled) {
             renderNameTags(event.getPartialTicks());
+        }
+        if (PARTICLES.enabled) {
+            renderParticles();
+        }
+        if (JUMP_CIRCLES.enabled) {
+            renderJumpCircles();
         }
     }
 
@@ -719,12 +898,7 @@ public class FuncorVisuals {
         float accG = ((th.accent >> 8) & 255) / 255f;
         float accB = (th.accent & 255) / 255f;
 
-        skyViewerX = mc.getRenderManager().viewerPosX;
-        skyViewerY = mc.getRenderManager().viewerPosY;
-        skyViewerZ = mc.getRenderManager().viewerPosZ;
-
         GlStateManager.pushAttrib();
-
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
         GlStateManager.disableCull();
@@ -950,6 +1124,212 @@ public class FuncorVisuals {
         buf.pos(x4, y4, z4).color(r, g, b, a).endVertex();
     }
 
+    // ------------------------------------------------------------------
+    // Particles
+    // ------------------------------------------------------------------
+
+    static class FvParticle {
+        double x, y, z;
+        double vx, vy, vz;
+        long spawnTime;
+        float size;
+        float r, g, b, a;
+    }
+
+    static final List<FvParticle> PARTICLES_LIST = new ArrayList<FvParticle>();
+
+    static void updateParticles() {
+        if (mc.player == null || mc.world == null) return;
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) PARTICLES.getNum("Life", 2000f));
+        PARTICLES_LIST.removeIf(p -> now - p.spawnTime > life);
+
+        for (FvParticle p : PARTICLES_LIST) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.z += p.vz;
+            p.vy *= 0.995;
+        }
+
+        if (PARTICLES.enabled) {
+            int rate = Math.round(PARTICLES.getNum("Rate", 6f));
+            if (rate > 0 && mc.world.rand.nextInt(4) == 0) {
+                int acc = accent();
+                float pr = ((acc >> 16) & 255) / 255f;
+                float pg = ((acc >> 8) & 255) / 255f;
+                float pb = (acc & 255) / 255f;
+
+                for (int i = 0; i < Math.max(1, rate / 2); i++) {
+                    FvParticle p = new FvParticle();
+                    double angle = mc.world.rand.nextDouble() * Math.PI * 2;
+                    double dist = 0.5 + mc.world.rand.nextDouble() * 2.0;
+                    p.x = mc.player.posX + Math.cos(angle) * dist;
+                    p.y = mc.player.posY + mc.world.rand.nextDouble() * 1.5;
+                    p.z = mc.player.posZ + Math.sin(angle) * dist;
+                    p.vx = (mc.world.rand.nextDouble() - 0.5) * 0.02;
+                    p.vy = 0.02 + mc.world.rand.nextDouble() * 0.02;
+                    p.vz = (mc.world.rand.nextDouble() - 0.5) * 0.02;
+                    p.spawnTime = now;
+                    p.size = 0.04f + mc.world.rand.nextFloat() * 0.04f;
+                    p.r = pr;
+                    p.g = pg;
+                    p.b = pb;
+                    p.a = 0.85f;
+                    PARTICLES_LIST.add(p);
+                }
+            }
+        }
+    }
+
+    private void renderParticles() {
+        if (PARTICLES_LIST.isEmpty()) return;
+
+        GlStateManager.pushAttrib();
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableLighting();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager.depthMask(false);
+
+        Tessellator ts = Tessellator.getInstance();
+        BufferBuilder buf = ts.getBuffer();
+        buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) PARTICLES.getNum("Life", 2000f));
+
+        for (FvParticle p : PARTICLES_LIST) {
+            float age = (now - p.spawnTime) / (float) life;
+            float alpha = p.a * (1f - age);
+            if (alpha <= 0.01f) continue;
+            addBillboard(buf, p.x, p.y, p.z, p.size, p.r, p.g, p.b, alpha);
+        }
+        ts.draw();
+
+        GlStateManager.depthMask(true);
+        GlStateManager.disableBlend();
+        GlStateManager.enableCull();
+        GlStateManager.enableLighting();
+        GlStateManager.enableTexture2D();
+        GlStateManager.color(1f, 1f, 1f, 1f);
+        GlStateManager.popAttrib();
+    }
+
+    // ------------------------------------------------------------------
+    // JumpCircles
+    // ------------------------------------------------------------------
+
+    static class JumpCircle {
+        double x, y, z;
+        long spawnTime;
+    }
+
+    static final List<JumpCircle> CIRCLES = new ArrayList<JumpCircle>();
+    static boolean prevOnGround = true;
+
+    static void updateJumpCircles() {
+        if (mc.player == null || mc.world == null) return;
+
+        boolean onGround = mc.player.onGround;
+        if (JUMP_CIRCLES.enabled && prevOnGround != onGround) {
+            JumpCircle c = new JumpCircle();
+            c.x = mc.player.posX;
+            c.y = mc.player.posY + 0.02;
+            c.z = mc.player.posZ;
+            c.spawnTime = System.currentTimeMillis();
+            CIRCLES.add(c);
+        }
+        prevOnGround = onGround;
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) JUMP_CIRCLES.getNum("Life", 900f));
+        CIRCLES.removeIf(c -> now - c.spawnTime > life);
+    }
+
+    private void renderJumpCircles() {
+        if (CIRCLES.isEmpty()) return;
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) JUMP_CIRCLES.getNum("Life", 900f));
+        int acc = accent();
+        float accR = ((acc >> 16) & 255) / 255f;
+        float accG = ((acc >> 8) & 255) / 255f;
+        float accB = (acc & 255) / 255f;
+
+        GlStateManager.pushAttrib();
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableLighting();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager.depthMask(false);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
+
+        Tessellator ts = Tessellator.getInstance();
+        BufferBuilder buf = ts.getBuffer();
+
+        double rx = mc.getRenderManager().viewerPosX;
+        double ry = mc.getRenderManager().viewerPosY;
+        double rz = mc.getRenderManager().viewerPosZ;
+
+        float maxSize = JUMP_CIRCLES.getNum("Size", 1.6f);
+
+        for (JumpCircle c : CIRCLES) {
+            float progress = (now - c.spawnTime) / (float) life;
+            if (progress < 0f || progress > 1f) continue;
+
+            float radius = maxSize * (0.2f + progress * 0.8f);
+            float alpha = (1f - progress) * 0.85f;
+            float thickness = 0.12f * (1f - progress * 0.5f);
+
+            double cx = c.x - rx;
+            double cy = c.y - ry;
+            double cz = c.z - rz;
+
+            int segs = 48;
+            buf.begin(GL11.GL_TRIANGLE_STRIP, DefaultVertexFormats.POSITION_COLOR);
+            for (int i = 0; i <= segs; i++) {
+                double ang = (i / (double) segs) * Math.PI * 2.0;
+                double cos = Math.cos(ang);
+                double sin = Math.sin(ang);
+
+                double innerR = radius - thickness;
+                double outerR = radius;
+
+                buf.pos(cx + cos * innerR, cy, cz + sin * innerR)
+                        .color(accR, accG, accB, 0f).endVertex();
+                buf.pos(cx + cos * outerR, cy, cz + sin * outerR)
+                        .color(accR, accG, accB, alpha).endVertex();
+            }
+            ts.draw();
+        }
+
+        GlStateManager.depthMask(true);
+        GlStateManager.disableBlend();
+        GlStateManager.enableCull();
+        GlStateManager.enableLighting();
+        GlStateManager.enableTexture2D();
+        GlStateManager.color(1f, 1f, 1f, 1f);
+        GlStateManager.popAttrib();
+    }
+
+    // ------------------------------------------------------------------
+    // Проверка: перекрывает ли луч настоящая стена
+    // ------------------------------------------------------------------
+
+    private static boolean rayBlockedBySolidWall(Vec3d from, Vec3d to) {
+        RayTraceResult hit = mc.world.rayTraceBlocks(from, to, false, true, false);
+        if (hit == null || hit.typeOfHit != RayTraceResult.Type.BLOCK) return false;
+        IBlockState state = mc.world.getBlockState(hit.getBlockPos());
+        if (state == null) return false;
+        Block block = state.getBlock();
+        if (block == null) return false;
+        return state.isOpaqueCube() && block.isFullBlock(state) && state.getMaterial().blocksMovement();
+    }
+
     private void renderNameTags(float pt) {
         Entity viewEntity = mc.getRenderViewEntity() != null ? mc.getRenderViewEntity() : mc.player;
 
@@ -984,20 +1364,15 @@ public class FuncorVisuals {
 
             double headY = iy + living.height + 0.35;
 
-            // Проверяем видимость по глазам и по макушке (для низких мобов)
             double eyeH = Math.max(0.1, living.getEyeHeight());
             double topH = Math.max(living.height * 0.85, eyeH + 0.1);
 
             Vec3d targetEyes = new Vec3d(ix, iy + eyeH, iz);
             Vec3d targetTop = new Vec3d(ix, iy + topH, iz);
 
-            RayTraceResult hitEyes = mc.world.rayTraceBlocks(eyes, targetEyes, false, true, false);
-            RayTraceResult hitTop = mc.world.rayTraceBlocks(eyes, targetTop, false, true, false);
+            boolean blockedEyes = rayBlockedBySolidWall(eyes, targetEyes);
+            boolean blockedTop = rayBlockedBySolidWall(eyes, targetTop);
 
-            boolean blockedEyes = hitEyes != null && hitEyes.typeOfHit == RayTraceResult.Type.BLOCK;
-            boolean blockedTop = hitTop != null && hitTop.typeOfHit == RayTraceResult.Type.BLOCK;
-
-            // Если и глаза, и макушка перекрыты блоком — не рисуем (за стеной)
             if (blockedEyes && blockedTop) continue;
 
             boolean ok = GLU.gluProject((float) ix, (float) headY, (float) iz,
@@ -1073,7 +1448,41 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Конфиг (default + слоты)
+    // Watermark HUD
+    // ------------------------------------------------------------------
+
+    @SubscribeEvent
+    public void onRenderOverlay(RenderGameOverlayEvent.Post e) {
+        if (e.getType() != RenderGameOverlayEvent.ElementType.TEXT) return;
+        if (mc.player == null || mc.world == null) return;
+        if (mc.currentScreen != null) return;
+        if (mc.gameSettings.showDebugInfo) return;
+
+        updateScale();
+        rawBegin();
+
+        int pad = Math.round(8 * sf);
+        int px = Math.round(11 * sf);
+        String name = "FuncorVisuals";
+
+        int tw = rtextW(px, 1, name);
+        int boxW = tw + Math.round(22 * sf);
+        int boxH = Math.round(22 * sf);
+
+        rrect(pad, pad, pad + boxW, pad + boxH, Math.round(5 * sf), withAlpha(theme().bg, 0.85f));
+
+        int dotSize = Math.round(4 * sf);
+        rrect(pad + Math.round(6 * sf), pad + (boxH - dotSize) / 2,
+                pad + Math.round(6 * sf) + dotSize, pad + (boxH - dotSize) / 2 + dotSize,
+                Math.round(2 * sf), accent());
+
+        rtext(px, 1, name, pad + Math.round(13 * sf), pad + boxH / 2, 0xFFFFFFFF);
+
+        rawEnd();
+    }
+
+    // ------------------------------------------------------------------
+    // Конфиг
     // ------------------------------------------------------------------
 
     static File cfgFile;
