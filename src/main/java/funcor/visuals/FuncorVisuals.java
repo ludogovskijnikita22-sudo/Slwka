@@ -69,6 +69,7 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -82,6 +83,7 @@ public class FuncorVisuals {
     public static final String MODID = "funcorvisuals";
     static final Minecraft mc = Minecraft.getMinecraft();
 
+    static final int ACCENT = 0xFF8C9BFF;
     static final String SERVER_NAME = "FunCore";
     static final String SERVER_IP = "f1.rustix.me:30487";
 
@@ -1143,7 +1145,14 @@ public class FuncorVisuals {
 
         long now = System.currentTimeMillis();
         long life = Math.max(100L, (long) PARTICLES.getNum("Life", 2000f));
-        PARTICLES_LIST.removeIf(p -> now - p.spawnTime > life);
+
+        Iterator<FvParticle> it = PARTICLES_LIST.iterator();
+        while (it.hasNext()) {
+            FvParticle p = it.next();
+            if (now - p.spawnTime > life) {
+                it.remove();
+            }
+        }
 
         for (FvParticle p : PARTICLES_LIST) {
             p.x += p.vx;
@@ -1245,7 +1254,14 @@ public class FuncorVisuals {
 
         long now = System.currentTimeMillis();
         long life = Math.max(100L, (long) JUMP_CIRCLES.getNum("Life", 900f));
-        CIRCLES.removeIf(c -> now - c.spawnTime > life);
+
+        Iterator<JumpCircle> it = CIRCLES.iterator();
+        while (it.hasNext()) {
+            JumpCircle c = it.next();
+            if (now - c.spawnTime > life) {
+                it.remove();
+            }
+        }
     }
 
     private void renderJumpCircles() {
@@ -1317,7 +1333,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Проверка: перекрывает ли луч настоящая стена
+    // NameTags
     // ------------------------------------------------------------------
 
     private static boolean rayBlockedBySolidWall(Vec3d from, Vec3d to) {
