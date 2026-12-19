@@ -32,6 +32,7 @@ import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
+import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -492,7 +493,6 @@ public class FuncorVisuals {
         GL11.glDepthFunc(GL11.GL_LEQUAL);
         GL11.glDepthRange(1.0, 1.0);
 
-        // 1) Градиент на весь экран (только пиксели неба: depth == 1.0)
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
@@ -503,15 +503,12 @@ public class FuncorVisuals {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        // низ
         buf.pos(-1, -1, 0).color(botR, botG, botB, 1f).endVertex();
         buf.pos(1, -1, 0).color(botR, botG, botB, 1f).endVertex();
-        // верх
         buf.pos(1, 1, 0).color(topR, topG, topB, 1f).endVertex();
         buf.pos(-1, 1, 0).color(topR, topG, topB, 1f).endVertex();
         ts.draw();
 
-        // Средний горизонтальный градиент/дымка
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
         buf.pos(-1, -0.35f, 0).color(midR, midG, midB, 0f).endVertex();
         buf.pos(1, -0.35f, 0).color(midR, midG, midB, 0f).endVertex();
@@ -519,7 +516,6 @@ public class FuncorVisuals {
         buf.pos(-1, 0.25f, 0).color(midR, midG, midB, 0.55f).endVertex();
         ts.draw();
 
-        // 2) 3D небесные объекты в камере
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glLoadIdentity();
         float aspect = (float) mc.displayWidth / Math.max(1, mc.displayHeight);
@@ -541,25 +537,21 @@ public class FuncorVisuals {
         float celestial = (worldTime % 24000L) / 24000f * 360f;
         GlStateManager.rotate(celestial, 0f, 0f, 1f);
 
-        // Звёзды
-        if (showStars && (style == 0 || style == 2 || style == 1)) {
+        if (showStars) {
             float density = style == 2 ? 1.0f : (style == 0 ? 0.75f : 0.45f);
             drawStars(accR, accG, accB, density);
         }
 
-        // Солнце и Луна
         if (showSunMoon) {
             drawCelestial(accR, accG, accB);
         }
 
-        // Аврора / туманности
         if (showAurora && style == 0) {
             drawAurora(accR, accG, accB, worldTime);
         } else if (showAurora && style == 1) {
             drawHorizonGlow(midR, midG, midB, accR, accG, accB);
         }
 
-        // Восстановление состояния
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPopMatrix();
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
@@ -605,7 +597,6 @@ public class FuncorVisuals {
             float b = tinted ? accB : 1f;
             float a = 0.35f + 0.65f * tw;
 
-            // Маленький квадрат в плоскости XY на сфере
             buf.pos(x - size, y - size, z).color(r, g, b, a).endVertex();
             buf.pos(x + size, y - size, z).color(r, g, b, a).endVertex();
             buf.pos(x + size, y + size, z).color(r, g, b, a).endVertex();
@@ -618,7 +609,6 @@ public class FuncorVisuals {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
 
-        // Солнце
         float sx = 85f, sy = 0f, sz = 0f;
         float sunSize = 7f;
 
@@ -629,7 +619,6 @@ public class FuncorVisuals {
         buf.pos(sx - sunSize, sy + sunSize, sz).color(1f, 0.96f, 0.85f, 1f).endVertex();
         ts.draw();
 
-        // Ореол солнца
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
         float glow = sunSize * 2.2f;
         buf.pos(sx - glow, sy - glow, sz).color(accR, accG, accB, 0f).endVertex();
@@ -638,7 +627,6 @@ public class FuncorVisuals {
         buf.pos(sx - glow, sy + glow, sz).color(accR, accG, accB, 0.18f).endVertex();
         ts.draw();
 
-        // Луна (напротив)
         float mx = -85f;
         float moonSize = 5.5f;
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
@@ -648,7 +636,6 @@ public class FuncorVisuals {
         buf.pos(mx - moonSize, moonSize, 0).color(0.92f, 0.95f, 1f, 0.95f).endVertex();
         ts.draw();
 
-        // Ореол луны
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
         float mg = moonSize * 2.0f;
         buf.pos(mx - mg, -mg, 0).color(accR, accG, accB, 0.16f).endVertex();
@@ -827,7 +814,9 @@ public class FuncorVisuals {
 
     static void ensureCfgFile() {
         if (cfgFile == null) {
-            cfgFile = new File(mc.mcDataDir, "config/funcorvisuals.properties");
+            File dir = Loader.instance().getConfigDir();
+            if (dir == null) dir = new File("config");
+            cfgFile = new File(dir, "funcorvisuals.properties");
         }
     }
 
@@ -1506,7 +1495,6 @@ public class FuncorVisuals {
 
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
 
-            // Футер с выбором темы
             float fTop = footerTop();
             solid(px + padX, fTop, px + pw - padX, fTop + Math.max(1f, s * 0.5f), th.sep);
             int fCy = Math.round(fTop + (FOOTER_H * s) / 2f);
@@ -1553,7 +1541,6 @@ public class FuncorVisuals {
             int my = myGui * sf;
             float padX = padX();
 
-            // Клик по точкам темы в футере
             float fTop = footerTop();
             if (my >= fTop && my <= fTop + FOOTER_H * s) {
                 int fCy = Math.round(fTop + (FOOTER_H * s) / 2f);
