@@ -19,6 +19,9 @@ public final class TargetEsp {
     /** Можно выключать извне: TargetEsp.enabled = false; */
     public static boolean enabled = true;
 
+    /** Текущая цель — читает Hud.java для Target HUD. */
+    public static EntityLivingBase currentTarget;
+
     /** Радиус поиска цели в блоках. */
     private static final double RANGE = 30.0;
 
@@ -31,27 +34,31 @@ public final class TargetEsp {
 
     @SubscribeEvent
     public static void onRenderWorldLast(RenderWorldLastEvent event) {
-        if (!enabled) return;
+        if (!enabled) {
+            currentTarget = null;
+            return;
+        }
 
         Minecraft mc = Minecraft.getMinecraft();
-        if (mc.player == null || mc.world == null) return;
+        if (mc.player == null || mc.world == null) {
+            currentTarget = null;
+            return;
+        }
 
         EntityLivingBase target = findNearest(mc);
+        currentTarget = target;
         if (target == null) return;
 
         float pt = event.getPartialTicks();
 
-        // Интерполированная позиция сущности (чтобы бокс не дёргался)
         double ix = target.lastTickPosX + (target.posX - target.lastTickPosX) * pt;
         double iy = target.lastTickPosY + (target.posY - target.lastTickPosY) * pt;
         double iz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * pt;
 
-        // Позиция камеры
         double rx = mc.getRenderManager().viewerPosX;
         double ry = mc.getRenderManager().viewerPosY;
         double rz = mc.getRenderManager().viewerPosZ;
 
-        // AABB в локальных координатах относительно позиции сущности
         AxisAlignedBB bb = target.getEntityBoundingBox();
         double minX = bb.minX - target.posX;
         double minY = bb.minY - target.posY;
@@ -76,7 +83,7 @@ public final class TargetEsp {
         GlStateManager.translate(ix - rx, iy - ry, iz - rz);
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
-        GlStateManager.disableDepth();          // рисуем сквозь стены
+        GlStateManager.disableDepth();
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(
                 GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA,
@@ -87,7 +94,6 @@ public final class TargetEsp {
         BufferBuilder buf = ts.getBuffer();
         buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
 
-        // 8 уголков (знаки dx/dy/dz — направление «внутрь» бокса)
         corner(buf, minX, minY, minZ, +1, +1, +1, len, r, g, b, a);
         corner(buf, maxX, minY, minZ, -1, +1, +1, len, r, g, b, a);
         corner(buf, maxX, minY, maxZ, -1, +1, -1, len, r, g, b, a);
@@ -107,13 +113,12 @@ public final class TargetEsp {
     private static EntityLivingBase findNearest(Minecraft mc) {
         EntityLivingBase best = null;
         double bestSq = RANGE * RANGE;
-
         Entity view = mc.getRenderViewEntity();
 
         for (Entity e : mc.world.loadedEntityList) {
             if (!(e instanceof EntityLivingBase)) continue;
             if (e == mc.player) continue;
-            if (e == view) continue; // защита от freecam-подобных модов
+            if (e == view) continue;
 
             EntityLivingBase living = (EntityLivingBase) e;
             if (living.isDead || living.getHealth() <= 0f) continue;
