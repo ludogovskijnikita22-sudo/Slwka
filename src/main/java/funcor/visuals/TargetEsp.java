@@ -44,12 +44,10 @@ public class TargetEsp {
 
         float pt = event.getPartialTicks();
 
-        // Интерполяция позиции цели
         double ix = target.lastTickPosX + (target.posX - target.lastTickPosX) * pt;
         double iy = target.lastTickPosY + (target.posY - target.lastTickPosY) * pt;
         double iz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * pt;
 
-        // Позиция камеры
         double rx = mc.getRenderManager().viewerPosX;
         double ry = mc.getRenderManager().viewerPosY;
         double rz = mc.getRenderManager().viewerPosZ;
@@ -58,12 +56,10 @@ public class TargetEsp {
         double entityW = Math.max(bb.maxX - bb.minX, bb.maxZ - bb.minZ);
         double entityH = bb.maxY - bb.minY;
 
-        // Центр на уровне груди/торса
         double cx = ix - rx;
         double cy = iy - ry + entityH * 0.55;
         double cz = iz - rz;
 
-        // Размер кольца подбирается под игрока/моба
         float radius = (float) Math.max(0.48, Math.min(0.95, entityW * 0.72 + 0.28));
 
         long time = System.currentTimeMillis();
@@ -92,7 +88,6 @@ public class TargetEsp {
         GL11.glEnable(GL11.GL_LINE_SMOOTH);
         GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
 
-        // Многослойное свечение: от широкого полупрозрачного к тонкому белому
         float[] widths = {9.0f, 6.5f, 4.5f, 3.0f, 1.8f};
         float[] alphas = {0.08f, 0.16f, 0.28f, 0.55f, 1.0f};
         boolean[] whiteCore = {false, false, false, true, true};
@@ -107,7 +102,6 @@ public class TargetEsp {
             drawOctagonRing(radius, 0.14f, r, g, b, a);
         }
 
-        // Второе перекрестное кольцо чуть меньше — даёт 3D-объём как на скрине
         GlStateManager.rotate(90f, 0f, 0f, 1f);
         for (int pass = 0; pass < widths.length; pass++) {
             float r = whiteCore[pass] ? 1f : aR;
@@ -128,7 +122,6 @@ public class TargetEsp {
         GlStateManager.popMatrix();
     }
 
-    /** Рисует 3D-октагон (ромбовидное кольцо) вокруг центра. */
     private static void drawOctagonRing(float radius, float depth, float r, float g, float b, float a) {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
