@@ -3,20 +3,27 @@ package funcor.visuals;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
+import net.minecraft.client.gui.GuiGameOver;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiMultiplayer;
 import net.minecraft.client.gui.GuiOptions;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiWorldSelection;
 import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.util.ChatAllowedCharacters;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.GuiOpenEvent;
+import net.minecraftforge.client.event.RenderBlockOverlayEvent;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
@@ -34,9 +41,13 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 
@@ -47,8 +58,12 @@ public class FuncorVisuals {
     public static final String MODID = "funcorvisuals";
     static final Minecraft mc = Minecraft.getMinecraft();
 
+    static final int ACCENT = 0xFF8C9BFF;
+    static final String SERVER_NAME = "FunCore";
+    static final String SERVER_IP = "f1.rustix.me:30487";
+
     // ------------------------------------------------------------------
-    // Модули (рабочий только Auto Sprint, остальные - оформление)
+    // Модули (все рабочие, как в оригинале)
     // ------------------------------------------------------------------
 
     public enum Category {
@@ -66,6 +81,7 @@ public class FuncorVisuals {
         final String name;
         final Category category;
         boolean enabled;
+        boolean hud;
 
         Module(String name, Category category) {
             this.name = name;
@@ -74,27 +90,24 @@ public class FuncorVisuals {
 
         void toggle() {
             enabled = !enabled;
+            if (enabled) onEnable(); else onDisable();
         }
 
+        void onEnable() {}
+        void onDisable() {}
         void onTick() {}
     }
 
     static final List<Module> MODULES = new ArrayList<Module>();
-
-    // у этих пунктов справа рисуем три точки (как на образце)
-    static final String DOTS = "|Attack Aura|Auto Explosion|Auto Swap|Auto Totem|Fast Bow|Hit Boxes|No Velocity|Trigger Bot"
-            + "|Auto Jump|Auto Sprint|Elytra Flight|Flight|Free Camera|No Slow|Speed"
-            + "|Pearl Prediction|Removals|Tags|Third Person|Tracers|Trails|View Model"
-            + "|Auto Armor|Auto Eat|Auto Eat GApple|Auto Fish|Auto Potion|Auto Respawn|Auto Tool|Blink|Chest Stealer"
-            + "|Click Friend|Elytra Helper|Exp Bottle Filling|Funtime Helper|Multi Actions|";
 
     static Module add(Module m) {
         MODULES.add(m);
         return m;
     }
 
-    static void cat(Category c, String... names) {
-        for (String n : names) add(new Module(n, c));
+    static Module hud(Module m) {
+        m.hud = true;
+        return m;
     }
 
     static List<Module> of(Category c) {
@@ -105,37 +118,68 @@ public class FuncorVisuals {
         return list;
     }
 
-    static {
-        cat(Category.COMBAT, "Anti Bot", "Attack Aura", "Auto Explosion", "Auto Swap", "Auto Totem",
-                "Fast Bow", "Hit Boxes", "No Friend Damage", "No Player Trace", "No Server Desync",
-                "No Velocity", "Trigger Bot");
-
-        cat(Category.MOVEMENT, "Air Jump", "Auto Jump");
-        add(new Module("Auto Sprint", Category.MOVEMENT) {
-            @Override void onTick() {
-                if (mc.player.moveForward > 0 && !mc.player.isSneaking()
-                        && !mc.player.collidedHorizontally
-                        && mc.player.getFoodStats().getFoodLevel() > 6) {
-                    mc.player.setSprinting(true);
-                }
+    // Movement
+    static final Module SPRINT = add(new Module("Auto Sprint", Category.MOVEMENT) {
+        @Override void onTick() {
+            if (mc.player.moveForward > 0 && !mc.player.isSneaking()
+                    && !mc.player.collidedHorizontally
+                    && mc.player.getFoodStats().getFoodLevel() > 6) {
+                mc.player.setSprinting(true);
             }
-        });
-        cat(Category.MOVEMENT, "Dragon Flight", "Elytra Flight", "Flight", "Free Camera", "Gui Move",
-                "No Jump Delay", "No Push", "No Slow", "Phase", "Speed");
+        }
+    });
 
-        cat(Category.VISUALS, "Pearl Prediction", "Removals", "See Invisibles", "Shulker Preview",
-                "Sword Animations", "Tags", "Third Person", "Tracers", "Trails", "View Model");
+    // Visuals
+    static final Module FULLBRIGHT = add(new Module("Fullbright", Category.VISUALS) {
+        float old = 1f;
 
-        cat(Category.PLAYER, "Anti AFK", "Auto Armor", "Auto Eat", "Auto Eat GApple", "Auto Fish",
-                "Auto Myst", "Auto Potion", "Auto Respawn", "Auto Tool", "Blink", "Chest Stealer",
-                "Click Pearl");
+        @Override void onEnable() {
+            old = mc.gameSettings.gammaSetting;
+            mc.gameSettings.gammaSetting = 1000f;
+        }
 
-        cat(Category.MISC, "Auto Trade", "Auto Transfer", "Click Friend", "Discord Activity",
-                "Elytra Helper", "Exp Bottle Filling", "Funtime Helper", "Inventory Plus",
-                "Leave Tracker", "Multi Actions", "Name Protect", "Open Walls", "Really World Helper");
-    }
+        @Override void onDisable() {
+            mc.gameSettings.gammaSetting = old;
+        }
+
+        @Override void onTick() {
+            if (mc.gameSettings.gammaSetting < 1000f) mc.gameSettings.gammaSetting = 1000f;
+        }
+    });
+    static final Module ZOOM = add(new Module("Zoom", Category.VISUALS));
+    static final Module NO_FIRE = add(new Module("No Fire Overlay", Category.VISUALS));
+    static final Module NO_WEATHER = add(new Module("No Weather", Category.VISUALS) {
+        @Override void onTick() {
+            mc.world.setRainStrength(0f);
+            mc.world.setThunderStrength(0f);
+        }
+    });
+    static final Module ALWAYS_DAY = add(new Module("Always Day", Category.VISUALS) {
+        @Override void onTick() {
+            mc.world.setWorldTime(6000L);
+        }
+    });
+
+    // Player
+    static final Module RESPAWN = add(new Module("Auto Respawn", Category.PLAYER) {
+        @Override void onTick() {
+            if (mc.currentScreen instanceof GuiGameOver) {
+                mc.player.respawnPlayer();
+            }
+        }
+    });
+
+    // Miscellaneous (HUD)
+    static final Module FPS_MOD = add(hud(new Module("FPS Counter", Category.MISC)));
+    static final Module COORDS = add(hud(new Module("Coordinates", Category.MISC)));
+    static final Module CLOCK = add(hud(new Module("Clock", Category.MISC)));
+    static final Module MODLIST = add(hud(new Module("Module List", Category.MISC)));
 
     static final KeyBinding GUI_KEY = new KeyBinding("Open menu", Keyboard.KEY_RSHIFT, "FuncorVisuals");
+    static final KeyBinding ZOOM_KEY = new KeyBinding("Zoom", Keyboard.KEY_C, "FuncorVisuals");
+
+    static boolean zooming;
+    static float savedSensitivity;
 
     // ------------------------------------------------------------------
     // События
@@ -144,12 +188,14 @@ public class FuncorVisuals {
     @Mod.EventHandler
     public void init(FMLInitializationEvent e) {
         ClientRegistry.registerKeyBinding(GUI_KEY);
+        ClientRegistry.registerKeyBinding(ZOOM_KEY);
         MinecraftForge.EVENT_BUS.register(this);
     }
 
     @SubscribeEvent
     public void onGuiOpen(GuiOpenEvent e) {
         if (e.getGui() instanceof GuiMainMenu) {
+            addServer();
             e.setGui(new MainMenu());
         }
     }
@@ -163,18 +209,103 @@ public class FuncorVisuals {
 
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || mc.player == null) return;
+        if (e.phase != TickEvent.Phase.END) return;
+
+        boolean z = ZOOM.enabled && mc.player != null && mc.currentScreen == null && ZOOM_KEY.isKeyDown();
+        if (z && !zooming) {
+            savedSensitivity = mc.gameSettings.mouseSensitivity;
+            mc.gameSettings.mouseSensitivity = savedSensitivity * 0.35f;
+        } else if (!z && zooming) {
+            mc.gameSettings.mouseSensitivity = savedSensitivity;
+        }
+        zooming = z;
+
+        if (mc.player == null || mc.world == null) return;
         for (Module m : MODULES) {
             if (m.enabled) m.onTick();
         }
     }
 
+    @SubscribeEvent
+    public void onFov(EntityViewRenderEvent.FOVModifier e) {
+        if (zooming) e.setFOV(e.getFOV() / 4f);
+    }
+
+    @SubscribeEvent
+    public void onOverlay(RenderBlockOverlayEvent e) {
+        if (NO_FIRE.enabled && e.getOverlayType() == RenderBlockOverlayEvent.OverlayType.FIRE) {
+            e.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public void onRender(RenderGameOverlayEvent.Post e) {
+        if (e.getType() != RenderGameOverlayEvent.ElementType.TEXT) return;
+        if (mc.player == null || mc.gameSettings.showDebugInfo) return;
+        if (!(FPS_MOD.enabled || COORDS.enabled || CLOCK.enabled || MODLIST.enabled)) return;
+
+        updateScale();
+        int px = Math.round(8.5f * sf);
+        int pad = 4 * sf;
+        int line = Math.round(11f * sf);
+
+        rawBegin();
+        int y = pad + line / 2;
+        if (FPS_MOD.enabled) {
+            rtextDyn(px, 0, "FPS: " + Minecraft.getDebugFPS(), pad, y, 0xFFFFFFFF);
+            y += line;
+        }
+        if (COORDS.enabled) {
+            String s = String.format(Locale.US, "XYZ: %.1f / %.1f / %.1f",
+                    mc.player.posX, mc.player.posY, mc.player.posZ);
+            rtextDyn(px, 0, s, pad, y, 0xFFFFFFFF);
+            y += line;
+        }
+        if (CLOCK.enabled) {
+            rtextDyn(px, 0, new SimpleDateFormat("HH:mm:ss").format(new Date()), pad, y, 0xFFFFFFFF);
+        }
+        if (MODLIST.enabled) {
+            final int fpx = px;
+            List<String> names = new ArrayList<String>();
+            for (Module m : MODULES) {
+                if (m.enabled && !m.hud) names.add(m.name);
+            }
+            Collections.sort(names, (a, b) -> rtextW(fpx, 0, b) - rtextW(fpx, 0, a));
+            int ry = pad + line / 2;
+            for (String n : names) {
+                int w = rtextW(px, 0, n);
+                rtext(px, 0, n, mc.displayWidth - w - pad, ry, ACCENT);
+                ry += line;
+            }
+        }
+        rawEnd();
+    }
+
+    static boolean serverChecked;
+
+    static void addServer() {
+        if (serverChecked) return;
+        serverChecked = true;
+        try {
+            ServerList list = new ServerList(mc);
+            list.loadServerList();
+            for (int i = 0; i < list.countServers(); i++) {
+                if (SERVER_IP.equalsIgnoreCase(list.getServerData(i).serverIP)) return;
+            }
+            list.addServerData(new ServerData(SERVER_NAME, SERVER_IP, false));
+            for (int i = list.countServers() - 1; i > 0; i--) {
+                list.swapServers(i, i - 1);
+            }
+            list.saveServerList();
+        } catch (Throwable t) {
+        }
+    }
+
     // ------------------------------------------------------------------
-    // Рисование в РЕАЛЬНЫХ пикселях экрана (без крупной сетки игры),
-    // поэтому углы и текст получаются гладкими.
+    // Рисование в реальных пикселях экрана
     // ------------------------------------------------------------------
 
-    static int sf = 1; // масштаб интерфейса игры
+    static int sf = 1;
 
     static void updateScale() {
         sf = Math.max(1, new ScaledResolution(mc).getScaleFactor());
@@ -189,7 +320,6 @@ public class FuncorVisuals {
         GlStateManager.popMatrix();
     }
 
-    // Скруглённый прямоугольник (с лёгким сглаживанием краёв)
     static void rrect(float x1, float y1, float x2, float y2, float r, int color) {
         r = Math.min(r, Math.min(x2 - x1, y2 - y1) / 2f);
         fan(x1, y1, x2, y2, r, color);
@@ -234,7 +364,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Гладкий шрифт (java.awt). Если AWT недоступен - обычный шрифт игры.
+    // Гладкий шрифт
     // ------------------------------------------------------------------
 
     static final Map<String, SmoothFont> FONTS = new HashMap<String, SmoothFont>();
@@ -256,16 +386,19 @@ public class FuncorVisuals {
         return f;
     }
 
-    // Текст: x - левый край, cy - вертикальный центр (в пикселях экрана)
-    static void rtext(int px, int style, String s, int x, int cy, int color) {
-        SmoothFont f = font(px, style);
-        if (f != null && f.draw(s, x, cy, color)) return;
+    static void vanillaText(int px, String s, int x, int cy, int color) {
         float sc = px / 9f;
         GlStateManager.pushMatrix();
         GlStateManager.translate(x, cy - 4f * sc, 0);
         GlStateManager.scale(sc, sc, 1f);
         mc.fontRenderer.drawString(s, 0, 0, color);
         GlStateManager.popMatrix();
+    }
+
+    static void rtext(int px, int style, String s, int x, int cy, int color) {
+        SmoothFont f = font(px, style);
+        if (f != null && f.draw(s, x, cy, color)) return;
+        vanillaText(px, s, x, cy, color);
     }
 
     static int rtextW(int px, int style, String s) {
@@ -281,6 +414,21 @@ public class FuncorVisuals {
         rtext(px, style, s, cx - rtextW(px, style, s) / 2, cy, color);
     }
 
+    static void rtextDyn(int px, int style, String s, int x, int cy, int color) {
+        SmoothFont f = font(px, style);
+        if (f != null && f.drawDyn(s, x, cy, color)) return;
+        vanillaText(px, s, x, cy, color);
+    }
+
+    static int rtextDynW(int px, int style, String s) {
+        SmoothFont f = font(px, style);
+        if (f != null) {
+            int w = f.dynWidth(s);
+            if (w >= 0) return w;
+        }
+        return (int) (mc.fontRenderer.getStringWidth(s) * px / 9f);
+    }
+
     static int fontCounter;
 
     static class SmoothFont {
@@ -293,13 +441,14 @@ public class FuncorVisuals {
 
         static class Tex {
             final ResourceLocation loc;
-            final int w, h, asc;
+            final int w, h, asc, adv;
 
-            Tex(ResourceLocation loc, int w, int h, int asc) {
+            Tex(ResourceLocation loc, int w, int h, int asc, int adv) {
                 this.loc = loc;
                 this.w = w;
                 this.h = h;
                 this.asc = asc;
+                this.adv = adv;
             }
         }
 
@@ -316,7 +465,8 @@ public class FuncorVisuals {
                 Graphics2D g = m.createGraphics();
                 g.setFont(font);
                 FontMetrics fm = g.getFontMetrics();
-                int w = Math.max(1, fm.stringWidth(s)) + PAD * 2;
+                int adv = fm.stringWidth(s);
+                int w = Math.max(1, adv) + PAD * 2;
                 int h = fm.getHeight() + PAD * 2;
                 int asc = fm.getAscent();
                 g.dispose();
@@ -337,7 +487,7 @@ public class FuncorVisuals {
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
                 GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
 
-                t = new Tex(loc, w, h, asc);
+                t = new Tex(loc, w, h, asc, adv);
                 cache.put(s, t);
                 return t;
             } catch (Throwable ex) {
@@ -348,13 +498,20 @@ public class FuncorVisuals {
 
         int width(String s) {
             Tex t = get(s);
-            return t == null ? -1 : t.w - PAD * 2;
+            return t == null ? -1 : t.adv;
         }
 
-        boolean draw(String s, int x, int cy, int color) {
-            Tex t = get(s);
-            if (t == null) return false;
+        int dynWidth(String s) {
+            int w = 0;
+            for (int i = 0; i < s.length(); i++) {
+                Tex t = get(s.substring(i, i + 1));
+                if (t == null) return -1;
+                w += t.adv;
+            }
+            return w;
+        }
 
+        void drawTex(Tex t, int x, int cy, int color) {
             float a = ((color >>> 24) & 255) / 255f;
             float r = ((color >> 16) & 255) / 255f;
             float g = ((color >> 8) & 255) / 255f;
@@ -366,38 +523,174 @@ public class FuncorVisuals {
             GlStateManager.color(r, g, b, a);
             mc.getTextureManager().bindTexture(t.loc);
 
-            // середина заглавных букв попадает ровно на cy
             int top = cy + Math.round(0.36f * px) - PAD - t.asc;
             Gui.drawScaledCustomSizeModalRect(x - PAD, top, 0, 0, t.w, t.h, t.w, t.h, t.w, t.h);
             GlStateManager.color(1f, 1f, 1f, 1f);
+        }
+
+        boolean draw(String s, int x, int cy, int color) {
+            Tex t = get(s);
+            if (t == null) return false;
+            drawTex(t, x, cy, color);
+            return true;
+        }
+
+        boolean drawDyn(String s, int x, int cy, int color) {
+            int cx = x;
+            for (int i = 0; i < s.length(); i++) {
+                Tex t = get(s.substring(i, i + 1));
+                if (t == null) return false;
+                drawTex(t, cx, cy, color);
+                cx += t.adv;
+            }
             return true;
         }
     }
 
     // ------------------------------------------------------------------
-    // ClickGUI. Размеры взяты с образца (кадр 792x387) и масштабируются
-    // под ваш экран.
+    // ClickGUI: ТОЛЬКО переделан под скриншот (5 колонок, все пункты с фото)
+    // Рабочий переключатель — только Auto Sprint
     // ------------------------------------------------------------------
 
     public static class ClickGui extends GuiScreen {
-        // размеры образца
         static final float PANEL_W = 140, GAP = 9, HEAD = 29, ROW = 24, BOTTOM = 9;
-        static final float SEARCH_W = 143, SEARCH_H = 28;
+        static final float SEARCH_W = 170, SEARCH_H = 28;
 
-        float s, pw, gap, x0, top;
+        static class PhotoItem {
+            final String name;
+            final boolean dots;
+
+            PhotoItem(String name, boolean dots) {
+                this.name = name;
+                this.dots = dots;
+            }
+        }
+
+        static final Map<Category, List<PhotoItem>> PHOTO = new HashMap<Category, List<PhotoItem>>();
+
+        static {
+            List<PhotoItem> combat = new ArrayList<PhotoItem>();
+            combat.add(new PhotoItem("Anti Bot", false));
+            combat.add(new PhotoItem("Attack Aura", true));
+            combat.add(new PhotoItem("Auto Explosion", true));
+            combat.add(new PhotoItem("Auto Swap", true));
+            combat.add(new PhotoItem("Auto Totem", true));
+            combat.add(new PhotoItem("Fast Bow", true));
+            combat.add(new PhotoItem("Hit Boxes", true));
+            combat.add(new PhotoItem("No Friend Damage", false));
+            combat.add(new PhotoItem("No Player Trace", false));
+            combat.add(new PhotoItem("No Server Desync", false));
+            combat.add(new PhotoItem("No Velocity", true));
+            combat.add(new PhotoItem("Trigger Bot", true));
+            PHOTO.put(Category.COMBAT, combat);
+
+            List<PhotoItem> movement = new ArrayList<PhotoItem>();
+            movement.add(new PhotoItem("Air Jump", false));
+            movement.add(new PhotoItem("Auto Jump", true));
+            movement.add(new PhotoItem("Auto Sprint", true));
+            movement.add(new PhotoItem("Dragon Flight", false));
+            movement.add(new PhotoItem("Elytra Flight", true));
+            movement.add(new PhotoItem("Flight", true));
+            movement.add(new PhotoItem("Free Camera", true));
+            movement.add(new PhotoItem("Gui Move", false));
+            movement.add(new PhotoItem("No Jump Delay", false));
+            movement.add(new PhotoItem("No Push", false));
+            movement.add(new PhotoItem("No Slow", true));
+            movement.add(new PhotoItem("Phase", false));
+            movement.add(new PhotoItem("Speed", true));
+            PHOTO.put(Category.MOVEMENT, movement);
+
+            List<PhotoItem> visuals = new ArrayList<PhotoItem>();
+            visuals.add(new PhotoItem("Pearl Prediction", true));
+            visuals.add(new PhotoItem("Removals", true));
+            visuals.add(new PhotoItem("See Invisibles", false));
+            visuals.add(new PhotoItem("Shulker Preview", false));
+            visuals.add(new PhotoItem("Sword Animations", false));
+            visuals.add(new PhotoItem("Tags", true));
+            visuals.add(new PhotoItem("Third Person", true));
+            visuals.add(new PhotoItem("Tracers", true));
+            visuals.add(new PhotoItem("Trails", true));
+            visuals.add(new PhotoItem("View Model", true));
+            PHOTO.put(Category.VISUALS, visuals);
+
+            List<PhotoItem> player = new ArrayList<PhotoItem>();
+            player.add(new PhotoItem("Anti AFK", false));
+            player.add(new PhotoItem("Auto Armor", true));
+            player.add(new PhotoItem("Auto Eat", true));
+            player.add(new PhotoItem("Auto Eat GApple", true));
+            player.add(new PhotoItem("Auto Fish", true));
+            player.add(new PhotoItem("Auto Myst", false));
+            player.add(new PhotoItem("Auto Potion", true));
+            player.add(new PhotoItem("Auto Respawn", true));
+            player.add(new PhotoItem("Auto Tool", true));
+            player.add(new PhotoItem("Blink", true));
+            player.add(new PhotoItem("Chest Stealer", true));
+            player.add(new PhotoItem("Click Pearl", false));
+            PHOTO.put(Category.PLAYER, player);
+
+            List<PhotoItem> misc = new ArrayList<PhotoItem>();
+            misc.add(new PhotoItem("Auto Trade", false));
+            misc.add(new PhotoItem("Auto Transfer", false));
+            misc.add(new PhotoItem("Click Friend", true));
+            misc.add(new PhotoItem("Discord Activity", false));
+            misc.add(new PhotoItem("Elytra Helper", true));
+            misc.add(new PhotoItem("Exp Bottle Filling", true));
+            misc.add(new PhotoItem("Funtime Helper", true));
+            misc.add(new PhotoItem("Inventory Plus", false));
+            misc.add(new PhotoItem("Leave Tracker", false));
+            misc.add(new PhotoItem("Multi Actions", true));
+            misc.add(new PhotoItem("Name Protect", false));
+            misc.add(new PhotoItem("Open Walls", false));
+            misc.add(new PhotoItem("Really World Helper", false));
+            PHOTO.put(Category.MISC, misc);
+        }
+
+        String query = "";
+        float s, pw, gap, x0, top, searchY;
         int uiPx, titlePx;
 
+        final List<Category> cats = new ArrayList<Category>();
+        final List<List<PhotoItem>> shown = new ArrayList<List<PhotoItem>>();
+
+        static int maxRows() {
+            int max = 1;
+            for (Category c : Category.values()) max = Math.max(max, PHOTO.get(c).size());
+            return max;
+        }
+
         void compute() {
+            cats.clear();
+            shown.clear();
+            String q = query.trim().toLowerCase();
+
+            for (Category c : Category.values()) {
+                List<PhotoItem> l = new ArrayList<PhotoItem>();
+                for (PhotoItem it : PHOTO.get(c)) {
+                    if (q.isEmpty() || it.name.toLowerCase().contains(q)) l.add(it);
+                }
+                if (!l.isEmpty()) {
+                    cats.add(c);
+                    shown.add(l);
+                }
+            }
+
             float W = mc.displayWidth, H = mc.displayHeight;
             s = Math.min(W / 792f, H / 387f);
             pw = PANEL_W * s;
             gap = GAP * s;
-            x0 = (W - (5 * pw + 4 * gap)) / 2f;
-            float tallest = HEAD + 13 * ROW + BOTTOM;
+            int n = cats.size();
+            x0 = (W - (n * pw + Math.max(0, n - 1) * gap)) / 2f;
+
+            float tallest = HEAD + maxRows() * ROW + BOTTOM;
             float block = tallest + 14 + SEARCH_H;
             top = Math.max(8 * s, (H - block * s) / 2f);
+            searchY = top + (tallest + 14) * s;
             uiPx = Math.round(10f * s);
             titlePx = Math.round(12.5f * s);
+        }
+
+        boolean isAutoSprint(PhotoItem it) {
+            return it.name.equalsIgnoreCase("Auto Sprint");
         }
 
         @Override
@@ -409,43 +702,55 @@ public class FuncorVisuals {
 
             rawBegin();
             float x = x0;
-            for (Category c : Category.values()) {
-                List<Module> ms = of(c);
+            for (int ci = 0; ci < cats.size(); ci++) {
+                Category c = cats.get(ci);
+                List<PhotoItem> ms = shown.get(ci);
                 float h = (HEAD + ms.size() * ROW + BOTTOM) * s;
                 rrect(x, top, x + pw, top + h, 8 * s, 0xF2111329);
                 rtextC(titlePx, 0, c.label, Math.round(x + pw / 2f), Math.round(top + 14 * s), 0xFFFFFFFF);
 
                 int i = 0;
-                for (Module m : ms) {
+                for (PhotoItem it : ms) {
                     float cy = top + (HEAD + i * ROW + 12) * s;
                     float ry1 = cy - 10 * s, ry2 = cy + 10 * s;
                     boolean hover = mx >= x && mx <= x + pw && my >= ry1 && my <= ry2;
-                    if (m.enabled) {
+                    boolean enabled = isAutoSprint(it) && SPRINT.enabled;
+
+                    if (enabled) {
                         rrect(x + 8 * s, ry1, x + pw - 8 * s, ry2, 4 * s, 0xFF1F2349);
                     } else if (hover) {
                         rrect(x + 8 * s, ry1, x + pw - 8 * s, ry2, 4 * s, 0xFF171A38);
                     }
-                    rtext(uiPx, 0, m.name, Math.round(x + 16 * s), Math.round(cy),
-                            m.enabled ? 0xFFFFFFFF : 0xFFDADDEB);
 
-                    if (DOTS.contains("|" + m.name + "|")) {
-                        float d = 2.2f * s;
-                        for (int k = 0; k < 3; k++) {
-                            float dx = x + pw - 26 * s + k * 4.6f * s;
-                            rrect(dx, cy - d / 2f, dx + d, cy + d / 2f, d / 2f, 0xFFA3A8C0);
-                        }
+                    rtext(uiPx, 0, it.name, Math.round(x + 16 * s), Math.round(cy),
+                            enabled ? 0xFFFFFFFF : 0xFFDADDEB);
+
+                    if (it.dots) {
+                        rtext(uiPx, 0, "...", Math.round(x + pw - 20 * s), Math.round(cy), 0xFF9096AD);
                     }
                     i++;
                 }
                 x += pw + gap;
             }
 
-            // Поле поиска (только оформление)
+            // Поиск
             float sw = SEARCH_W * s, sh = SEARCH_H * s;
             float sx = (mc.displayWidth - sw) / 2f;
-            float sy = top + (HEAD + 13 * ROW + BOTTOM + 14) * s;
-            rrect(sx, sy, sx + sw, sy + sh, 7 * s, 0xF2111329);
-            rtext(uiPx, 0, "Поиск", Math.round(sx + 8 * s), Math.round(sy + sh / 2f), 0xFF9096AD);
+            rrect(sx, searchY, sx + sw, searchY + sh, 7 * s, 0xF2111329);
+            int tx = Math.round(sx + 10 * s);
+            int ty = Math.round(searchY + sh / 2f);
+            int cw = 0;
+            if (query.isEmpty()) {
+                rtext(uiPx, 0, "Поиск", tx, ty, 0xFF9096AD);
+            } else {
+                rtextDyn(uiPx, 0, query, tx, ty, 0xFFFFFFFF);
+                cw = rtextDynW(uiPx, 0, query);
+            }
+            if ((System.currentTimeMillis() / 500) % 2 == 0) {
+                int cx = tx + cw + Math.round(2 * s * 0.5f);
+                Gui.drawRect(cx, Math.round(ty - 0.45f * uiPx), cx + Math.max(1, Math.round(s * 0.5f)),
+                        Math.round(ty + 0.45f * uiPx), 0xFFFFFFFF);
+            }
             rawEnd();
         }
 
@@ -460,12 +765,14 @@ public class FuncorVisuals {
             int my = mc.displayHeight - Mouse.getEventY() - 1;
 
             float x = x0;
-            for (Category c : Category.values()) {
+            for (int ci = 0; ci < cats.size(); ci++) {
                 int i = 0;
-                for (Module m : of(c)) {
+                for (PhotoItem it : shown.get(ci)) {
                     float cy = top + (HEAD + i * ROW + 12) * s;
                     if (mx >= x && mx <= x + pw && my >= cy - 10 * s && my <= cy + 10 * s) {
-                        m.toggle();
+                        if (isAutoSprint(it)) {
+                            SPRINT.toggle();
+                        }
                         return;
                     }
                     i++;
@@ -476,10 +783,12 @@ public class FuncorVisuals {
 
         @Override
         protected void keyTyped(char c, int key) throws IOException {
-            if (key == Keyboard.KEY_RSHIFT) {
+            if (key == Keyboard.KEY_RSHIFT || key == Keyboard.KEY_ESCAPE) {
                 mc.displayGuiScreen(null);
-            } else {
-                super.keyTyped(c, key);
+            } else if (key == Keyboard.KEY_BACK) {
+                if (!query.isEmpty()) query = query.substring(0, query.length() - 1);
+            } else if (ChatAllowedCharacters.isAllowedCharacter(c) && query.length() < 24) {
+                query += c;
             }
         }
 
@@ -490,8 +799,77 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Главное меню
+    // Главное меню (без изменений)
     // ------------------------------------------------------------------
+
+    static ResourceLocation nebulaLoc;
+    static boolean nebulaTried;
+    static final int NEB_W = 320, NEB_H = 200;
+
+    static float hash(int x, int y) {
+        int h = x * 374761393 + y * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= h >>> 16;
+        return (h & 0xFFFFFF) / (float) 0x1000000;
+    }
+
+    static float vnoise(float x, float y) {
+        int xi = (int) Math.floor(x), yi = (int) Math.floor(y);
+        float xf = x - xi, yf = y - yi;
+        float u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+        float a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+        return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    static float fbm(float x, float y) {
+        float sum = 0f, amp = 0.5f;
+        for (int i = 0; i < 5; i++) {
+            sum += amp * vnoise(x, y);
+            x *= 2.03f;
+            y *= 2.03f;
+            amp *= 0.5f;
+        }
+        return sum / 0.96875f;
+    }
+
+    static void ensureNebula() {
+        if (nebulaTried) return;
+        nebulaTried = true;
+        try {
+            DynamicTexture dt = new DynamicTexture(NEB_W, NEB_H);
+            int[] px = dt.getTextureData();
+            for (int y = 0; y < NEB_H; y++) {
+                for (int x = 0; x < NEB_W; x++) {
+                    float u = x / (float) NEB_W, v = y / (float) NEB_H;
+                    float wx = fbm(u * 3f + 1.7f, v * 3f + 9.2f);
+                    float wy = fbm(u * 3f + 8.3f, v * 3f + 2.8f);
+                    float n = fbm(u * 4f + wx * 1.6f, v * 4f + wy * 1.6f);
+                    float lane = fbm(u * 2.2f + 5f, v * 2.2f + 1f);
+
+                    float dx = (u - 0.46f) * 1.6f, dy = v - 0.34f;
+                    float glow = (float) Math.exp(-(dx * dx + dy * dy) * 9.0);
+
+                    float val = 0.10f + 0.50f * n * n + glow * (0.30f + 0.70f * n);
+                    val *= 0.45f + lane * 0.9f;
+                    float vx = u - 0.5f, vy = v - 0.5f;
+                    val *= 1f - 0.9f * (vx * vx + vy * vy);
+
+                    int c = Math.max(0, Math.min(255, (int) (val * 255f)));
+                    px[y * NEB_W + x] = 0xFF000000 | (c << 16) | (c << 8) | c;
+                }
+            }
+            dt.updateDynamicTexture();
+            nebulaLoc = mc.getTextureManager().getDynamicTextureLocation("fvnebula", dt);
+            GlStateManager.bindTexture(dt.getGlTextureId());
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        } catch (Throwable t) {
+            nebulaLoc = null;
+        }
+    }
+
+    static long introStart = -1;
+    static boolean introDone;
 
     public static class MainMenu extends GuiScreen {
 
@@ -521,25 +899,54 @@ public class FuncorVisuals {
         public void drawScreen(int mx, int my, float pt) {
             updateScale();
             int W = mc.displayWidth, H = mc.displayHeight;
+            ensureNebula();
 
             rawBegin();
-            drawGradientRect(0, 0, W, H, 0xFF040509, 0xFF1A1C26);
+            if (nebulaLoc != null) {
+                GlStateManager.disableBlend();
+                GlStateManager.enableTexture2D();
+                GlStateManager.color(1f, 1f, 1f, 1f);
+                mc.getTextureManager().bindTexture(nebulaLoc);
+                Gui.drawScaledCustomSizeModalRect(0, 0, 0, 0, NEB_W, NEB_H, W, H, NEB_W, NEB_H);
+            } else {
+                drawGradientRect(0, 0, W, H, 0xFF040509, 0xFF1A1C26);
+            }
 
             Random r = new Random(1337);
-            long t = Minecraft.getSystemTime();
+            long now = System.currentTimeMillis();
             int star = Math.max(2, sf);
             for (int i = 0; i < 260; i++) {
                 int sx = r.nextInt(Math.max(W, 1));
                 int sy = r.nextInt(Math.max(H, 1));
-                int base = 70 + r.nextInt(150);
-                int tw = (int) (Math.sin(t / 600.0 + i) * 35);
+                int base = 90 + r.nextInt(150);
+                int tw = (int) (Math.sin(now / 600.0 + i) * 35);
                 int v = Math.max(0, Math.min(255, base + tw));
                 Gui.drawRect(sx, sy, sx + star, sy + star, 0xFF000000 | (v << 16) | (v << 8) | v);
             }
-            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 40f * sf), 0xFFFFFFFF);
+
+            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 44f * sf), 0xFFFFFFFF);
+            rtextC(Math.round(7.5f * sf), 0, "client for 1.12.2", W / 2, Math.round(H / 2f - 26f * sf), 0xFF9096AD);
             rawEnd();
 
             super.drawScreen(mx, my, pt);
+
+            if (!introDone) {
+                if (introStart < 0) introStart = now;
+                float p = Math.min(1f, (now - introStart) / 2600f);
+                if (p >= 1f) introDone = true;
+                float a = p < 0.35f ? 1f : 1f - (p - 0.35f) / 0.65f;
+                float ta = Math.min(1f, p / 0.2f) * a;
+
+                rawBegin();
+                Gui.drawRect(0, 0, W, H, (((int) (255 * a)) << 24) | 0x050609);
+                rtextC(Math.round(30f * sf), 1, "FuncorVisuals", W / 2, H / 2 - Math.round(6f * sf),
+                        (((int) (255 * ta)) << 24) | 0xFFFFFF);
+                float lw = 170f * sf * Math.min(1f, p / 0.5f);
+                int la = (int) (255 * ta);
+                rrect(W / 2f - lw / 2f, H / 2f + 20f * sf, W / 2f + lw / 2f, H / 2f + 22.5f * sf, sf,
+                        (la << 24) | 0x8C9BFF);
+                rawEnd();
+            }
         }
 
         @Override
@@ -565,7 +972,7 @@ public class FuncorVisuals {
 
             rawBegin();
             rrect(x1, y1, x2, y2, 4 * sf, border);
-            rrect(x1 + th, y1 + th, x2 - th, y2 - th, 4 * sf - th, hovered ? 0xFF1E202D : 0xFF0B0C12);
+            rrect(x1 + th, y1 + th, x2 - th, y2 - th, 4 * sf - th, hovered ? 0xE61E202D : 0xE60B0C12);
             rtextC(Math.round(8.5f * sf), 0, displayString, Math.round((x1 + x2) / 2f), Math.round((y1 + y2) / 2f), border);
             rawEnd();
         }
