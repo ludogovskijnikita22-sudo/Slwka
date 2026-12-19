@@ -80,7 +80,7 @@ public class FuncorVisuals {
             lastHoverId = id;
             float pitch = 1.15f + (System.currentTimeMillis() % 250) / 1000f;
             mc.getSoundHandler().playSound(PositionedSoundRecord.getMasterRecord(
-                    SoundEvents.BLOCK_WATERLILY_PLACE, pitch));
+        SoundEvents.UI_BUTTON_CLICK, pitch));
         }
     }
 
