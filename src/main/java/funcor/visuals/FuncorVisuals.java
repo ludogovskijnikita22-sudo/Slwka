@@ -22,7 +22,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.ChatAllowedCharacters;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Session;
-import net.minecraft.util.SoundEvents;
+import net.minecraft.unit.SoundEvents;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
