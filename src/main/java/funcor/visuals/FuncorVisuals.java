@@ -70,25 +70,6 @@ public class FuncorVisuals {
     static final String SERVER_IP = "f1.rustix.me:30487";
 
     // ------------------------------------------------------------------
-    // Звук капли при наведении
-    // ------------------------------------------------------------------
-
-    static int lastHoverId = 0;
-
-    static void hoverSound(int id) {
-        if (id != lastHoverId) {
-            lastHoverId = id;
-            float pitch = 1.15f + (System.currentTimeMillis() % 250) / 1000f;
-            mc.getSoundHandler().playSound(PositionedSoundRecord.getMasterRecord(
-        SoundEvents.UI_BUTTON_CLICK, pitch));
-        }
-    }
-
-    static void clearHoverSound() {
-        lastHoverId = 0;
-    }
-
-    // ------------------------------------------------------------------
     // Модули
     // ------------------------------------------------------------------
 
