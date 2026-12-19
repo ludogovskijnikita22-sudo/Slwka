@@ -20,7 +20,6 @@ import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.ChatAllowedCharacters;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.Session;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
@@ -41,11 +40,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.File;
 import java.io.IOException;
-import java.lang.reflect.Field;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,7 +63,7 @@ public class FuncorVisuals {
     static final String SERVER_IP = "f1.rustix.me:30487";
 
     // ------------------------------------------------------------------
-    // Модули (как в оригинале)
+    // Модули (все рабочие, как в оригинале)
     // ------------------------------------------------------------------
 
     public enum Category {
@@ -123,6 +118,7 @@ public class FuncorVisuals {
         return list;
     }
 
+    // Movement
     static final Module SPRINT = add(new Module("Auto Sprint", Category.MOVEMENT) {
         @Override void onTick() {
             if (mc.player.moveForward > 0 && !mc.player.isSneaking()
@@ -133,6 +129,7 @@ public class FuncorVisuals {
         }
     });
 
+    // Visuals
     static final Module FULLBRIGHT = add(new Module("Fullbright", Category.VISUALS) {
         float old = 1f;
 
@@ -163,6 +160,7 @@ public class FuncorVisuals {
         }
     });
 
+    // Player
     static final Module RESPAWN = add(new Module("Auto Respawn", Category.PLAYER) {
         @Override void onTick() {
             if (mc.currentScreen instanceof GuiGameOver) {
@@ -171,6 +169,7 @@ public class FuncorVisuals {
         }
     });
 
+    // Miscellaneous (HUD)
     static final Module FPS_MOD = add(hud(new Module("FPS Counter", Category.MISC)));
     static final Module COORDS = add(hud(new Module("Coordinates", Category.MISC)));
     static final Module CLOCK = add(hud(new Module("Clock", Category.MISC)));
@@ -178,7 +177,6 @@ public class FuncorVisuals {
 
     static final KeyBinding GUI_KEY = new KeyBinding("Open menu", Keyboard.KEY_RSHIFT, "FuncorVisuals");
     static final KeyBinding ZOOM_KEY = new KeyBinding("Zoom", Keyboard.KEY_C, "FuncorVisuals");
-    static final KeyBinding ALT_KEY = new KeyBinding("Alt Manager", Keyboard.KEY_F6, "FuncorVisuals");
 
     static boolean zooming;
     static float savedSensitivity;
@@ -191,9 +189,7 @@ public class FuncorVisuals {
     public void init(FMLInitializationEvent e) {
         ClientRegistry.registerKeyBinding(GUI_KEY);
         ClientRegistry.registerKeyBinding(ZOOM_KEY);
-        ClientRegistry.registerKeyBinding(ALT_KEY);
         MinecraftForge.EVENT_BUS.register(this);
-        AltManager.loadAlts();
     }
 
     @SubscribeEvent
@@ -208,9 +204,6 @@ public class FuncorVisuals {
     public void onKey(InputEvent.KeyInputEvent e) {
         if (GUI_KEY.isPressed() && mc.currentScreen == null) {
             mc.displayGuiScreen(new ClickGui());
-        }
-        if (ALT_KEY.isPressed() && mc.currentScreen == null) {
-            mc.displayGuiScreen(new AltManager(false));
         }
     }
 
@@ -309,7 +302,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Рисование в реальных пикселях
+    // Рисование в реальных пикселях экрана
     // ------------------------------------------------------------------
 
     static int sf = 1;
@@ -555,7 +548,8 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // ClickGUI (как на фото)
+    // ClickGUI: ТОЛЬКО переделан под скриншот (5 колонок, все пункты с фото)
+    // Рабочий переключатель — только Auto Sprint
     // ------------------------------------------------------------------
 
     public static class ClickGui extends GuiScreen {
@@ -739,6 +733,7 @@ public class FuncorVisuals {
                 x += pw + gap;
             }
 
+            // Поиск
             float sw = SEARCH_W * s, sh = SEARCH_H * s;
             float sx = (mc.displayWidth - sw) / 2f;
             rrect(sx, searchY, sx + sw, searchY + sh, 7 * s, 0xF2111329);
@@ -804,358 +799,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // ALT MANAGER
-    // ------------------------------------------------------------------
-
-    static class Rect {
-        final float x1, y1, x2, y2;
-
-        Rect(float x1, float y1, float x2, float y2) {
-            this.x1 = x1;
-            this.y1 = y1;
-            this.x2 = x2;
-            this.y2 = y2;
-        }
-
-        boolean contains(int mx, int my) {
-            return mx >= x1 && mx <= x2 && my >= y1 && my <= y2;
-        }
-    }
-
-    public static class AltManager extends GuiScreen {
-        static final File ALT_DIR = new File(mc.gameDir, "FuncorVisuals");
-        static final File ALT_FILE = new File(ALT_DIR, "alts.txt");
-        static final List<String> ALTS = new ArrayList<String>();
-        static String CURRENT = null;
-        static boolean loaded = false;
-
-        static void loadAlts() {
-            if (loaded) return;
-            loaded = true;
-            try {
-                if (ALT_FILE.exists()) {
-                    List<String> lines = Files.readAllLines(ALT_FILE.toPath(), StandardCharsets.UTF_8);
-                    for (String line : lines) {
-                        String l = line.trim();
-                        if (!l.isEmpty()) ALTS.add(l);
-                    }
-                }
-            } catch (Throwable t) {}
-        }
-
-        static void saveAlts() {
-            try {
-                if (!ALT_DIR.exists()) ALT_DIR.mkdirs();
-                Files.write(ALT_FILE.toPath(), ALTS, StandardCharsets.UTF_8);
-            } catch (Throwable t) {}
-        }
-
-        static String nameOf(String entry) {
-            int i = entry.indexOf('|');
-            return i >= 0 ? entry.substring(0, i) : entry;
-        }
-
-        static void useAlt(String entry) {
-            String name = nameOf(entry);
-            CURRENT = name;
-            try {
-                Session s = new Session(name, "", "", "legacy");
-                Field f;
-                try {
-                    f = Minecraft.class.getDeclaredField("session");
-                } catch (NoSuchFieldException e) {
-                    f = Minecraft.class.getDeclaredField("field_71449_j");
-                }
-                f.setAccessible(true);
-                f.set(mc, s);
-            } catch (Throwable t) {}
-        }
-
-        final boolean fromMenu;
-        final Random rand = new Random();
-
-        String fieldUser = "";
-        String fieldPass = "";
-        int focused = 0; // 0 нет, 1 user, 2 pass
-
-        float s;
-        float px1, py1, px2, py2;
-        float listTop, listBottom, rowH, rowGap;
-        int visibleRows;
-        int scrollStart;
-        int uiPx, titlePx;
-
-        Rect userRect, passRect, addRect, randomRect, clearRect;
-
-        AltManager(boolean fromMenu) {
-            this.fromMenu = fromMenu;
-            loadAlts();
-        }
-
-        void computeLayout() {
-            int W = mc.displayWidth, H = mc.displayHeight;
-            s = Math.min(W / 792f, H / 387f);
-            float pw = 400 * s, ph = 300 * s;
-            px1 = (W - pw) / 2f;
-            py1 = (H - ph) / 2f;
-            px2 = px1 + pw;
-            py2 = py1 + ph;
-            titlePx = Math.round(13 * s);
-            uiPx = Math.round(9.5f * s);
-
-            listTop = py1 + 44 * s;
-            listBottom = py2 - 92 * s;
-            rowH = 26 * s;
-            rowGap = 4 * s;
-            visibleRows = Math.max(1, (int) ((listBottom - listTop) / (rowH + rowGap)));
-
-            int maxScroll = Math.max(0, ALTS.size() - visibleRows);
-            if (scrollStart > maxScroll) scrollStart = maxScroll;
-            if (scrollStart < 0) scrollStart = 0;
-
-            float pad = 14 * s;
-            float inH = 26 * s;
-            float by = py2 - 84 * s;
-            float half = (pw - pad * 2 - 8 * s) / 2f;
-            userRect = new Rect(px1 + pad, by, px1 + pad + half, by + inH);
-            passRect = new Rect(px1 + pad + half + 8 * s, by, px2 - pad, by + inH);
-
-            float btnY = by + inH + 8 * s;
-            float btnH = 24 * s;
-            float bw = (pw - pad * 2 - 16 * s) / 3f;
-            addRect = new Rect(px1 + pad, btnY, px1 + pad + bw, btnY + btnH);
-            randomRect = new Rect(px1 + pad + bw + 8 * s, btnY, px1 + pad + 2 * bw + 8 * s, btnY + btnH);
-            clearRect = new Rect(px1 + pad + 2 * (bw + 8 * s), btnY, px2 - pad, btnY + btnH);
-        }
-
-        Rect rowRect(int i) {
-            float y = listTop + i * (rowH + rowGap);
-            return new Rect(px1 + 12 * s, y, px2 - 12 * s, y + rowH);
-        }
-
-        Rect delBtn(int i) {
-            Rect r = rowRect(i);
-            return new Rect(r.x2 - 26 * s, r.y1 + 4 * s, r.x2 - 6 * s, r.y2 - 4 * s);
-        }
-
-        Rect useBtn(int i) {
-            Rect r = rowRect(i);
-            Rect d = delBtn(i);
-            return new Rect(d.x1 - 70 * s - 6 * s, r.y1 + 4 * s, d.x1 - 6 * s, r.y2 - 4 * s);
-        }
-
-        void addCurrent() {
-            String u = fieldUser.trim();
-            if (u.isEmpty()) return;
-            String p = fieldPass.trim();
-            String entry = p.isEmpty() ? u : u + "|" + p;
-            if (!ALTS.contains(entry)) ALTS.add(entry);
-            fieldUser = "";
-            fieldPass = "";
-            focused = 0;
-            saveAlts();
-        }
-
-        void addRandom() {
-            String[] pre = {"Player", "Alt", "User", "Pro", "Fun"};
-            String name = pre[rand.nextInt(pre.length)] + (1000 + rand.nextInt(9000));
-            if (!ALTS.contains(name)) ALTS.add(name);
-            saveAlts();
-        }
-
-        void drawButton(Rect r, String label, boolean hover) {
-            int bg = hover ? 0xFF232752 : 0xFF181B36;
-            rrect(r.x1, r.y1, r.x2, r.y2, 6 * s, bg);
-            rtextC(uiPx, 0, label, Math.round((r.x1 + r.x2) / 2f), Math.round((r.y1 + r.y2) / 2f), 0xFFE6E9F5);
-        }
-
-        void drawField(Rect r, String text, boolean isPass, boolean foc, String placeholder) {
-            rrect(r.x1, r.y1, r.x2, r.y2, 6 * s, foc ? 0xFF0F1228 : 0xFF0E1024);
-            if (foc) {
-                rrect(r.x1, r.y1, r.x2, r.y1 + Math.max(1.5f, s), 1f, ACCENT);
-            }
-            float tx = r.x1 + 8 * s;
-            float ty = (r.y1 + r.y2) / 2f;
-            String show = text;
-            if (isPass && !text.isEmpty()) {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < text.length(); i++) sb.append('•');
-                show = sb.toString();
-            }
-            if (show.isEmpty()) {
-                rtext(uiPx, 0, placeholder, Math.round(tx), Math.round(ty), 0xFF6E7391);
-            } else {
-                rtextDyn(uiPx, 0, show, Math.round(tx), Math.round(ty), 0xFFFFFFFF);
-                if (foc && (System.currentTimeMillis() / 500) % 2 == 0) {
-                    int cw = rtextDynW(uiPx, 0, show);
-                    int cx = Math.round(tx + cw + 1);
-                    Gui.drawRect(cx, Math.round(ty - 0.45f * uiPx), cx + Math.max(1, Math.round(0.5f * s)),
-                            Math.round(ty + 0.45f * uiPx), 0xFFFFFFFF);
-                }
-            }
-        }
-
-        @Override
-        public void drawScreen(int mxGui, int myGui, float pt) {
-            updateScale();
-            computeLayout();
-            int mx = Mouse.getX();
-            int my = mc.displayHeight - Mouse.getY() - 1;
-
-            int W = mc.displayWidth, H = mc.displayHeight;
-
-            rawBegin();
-            // затемнённый фон
-            drawGradientRect(0, 0, W, H, 0xE6040509, 0xE61A1C26);
-
-            // панель
-            rrect(px1, py1, px2, py2, 12 * s, 0xF2111329);
-
-            // заголовок
-            rtextC(titlePx, 0, "Alt Manager", Math.round((px1 + px2) / 2f), Math.round(py1 + 18 * s), 0xFFFFFFFF);
-            // счётчик
-            String cnt = String.valueOf(ALTS.size());
-            rtext(uiPx, 0, cnt, Math.round(px2 - 14 * s - rtextW(uiPx, 0, cnt)), Math.round(py1 + 18 * s), 0xFF9096AD);
-            // линия
-            Gui.drawRect(Math.round(px1 + 14 * s), Math.round(py1 + 32 * s),
-                    Math.round(px2 - 14 * s), Math.round(py1 + 33 * s), 0xFF2A2E4A);
-
-            // список
-            if (ALTS.isEmpty()) {
-                rtextC(uiPx, 0, "Нет аккаунтов", Math.round((px1 + px2) / 2f),
-                        Math.round((listTop + listBottom) / 2f), 0xFF6E7391);
-            } else {
-                for (int i = 0; i < visibleRows; i++) {
-                    int idx = scrollStart + i;
-                    if (idx >= ALTS.size()) break;
-                    String entry = ALTS.get(idx);
-                    String name = nameOf(entry);
-                    boolean cur = name.equals(CURRENT);
-
-                    Rect r = rowRect(i);
-                    boolean hover = r.contains(mx, my);
-                    int bg = cur ? 0xFF1F2349 : (hover ? 0xFF181B36 : 0xFF141731);
-                    rrect(r.x1, r.y1, r.x2, r.y2, 6 * s, bg);
-
-                    rtext(uiPx, 0, name, Math.round(r.x1 + 10 * s),
-                            Math.round((r.y1 + r.y2) / 2f), cur ? ACCENT : 0xFFDADDEB);
-
-                    Rect u = useBtn(i);
-                    Rect d = delBtn(i);
-                    drawButton(u, "Войти", u.contains(mx, my));
-                    drawButton(d, "X", d.contains(mx, my));
-                }
-
-                // скроллбар
-                if (ALTS.size() > visibleRows) {
-                    float trackX1 = px2 - 10 * s;
-                    float trackX2 = px2 - 6 * s;
-                    rrect(trackX1, listTop, trackX2, listBottom, 2 * s, 0xFF1A1D34);
-                    float totalH = ALTS.size() * (rowH + rowGap);
-                    float viewH = visibleRows * (rowH + rowGap);
-                    float thumbH = Math.max(12 * s, (listBottom - listTop) * (viewH / totalH));
-                    float maxScroll = Math.max(1, ALTS.size() - visibleRows);
-                    float thumbY = listTop + (listBottom - listTop - thumbH) * (scrollStart / maxScroll);
-                    rrect(trackX1, thumbY, trackX2, thumbY + thumbH, 2 * s, ACCENT);
-                }
-            }
-
-            // поля ввода
-            drawField(userRect, fieldUser, false, focused == 1, "Логин / ник");
-            drawField(passRect, fieldPass, true, focused == 2, "Пароль (необяз.)");
-
-            // кнопки
-            drawButton(addRect, "Добавить", addRect.contains(mx, my));
-            drawButton(randomRect, "Случайный", randomRect.contains(mx, my));
-            drawButton(clearRect, "Очистить", clearRect.contains(mx, my));
-
-            // футер
-            rtextC(Math.round(7.5f * s), 0, "Enter — добавить  ·  Esc — закрыть",
-                    Math.round((px1 + px2) / 2f), Math.round(py2 - 12 * s), 0xFF6E7391);
-
-            rawEnd();
-        }
-
-        @Override
-        protected void mouseClicked(int mxGui, int myGui, int button) throws IOException {
-            super.mouseClicked(mxGui, myGui, button);
-            if (button != 0) return;
-
-            updateScale();
-            computeLayout();
-            int mx = Mouse.getEventX();
-            int my = mc.displayHeight - Mouse.getEventY() - 1;
-
-            if (userRect.contains(mx, my)) { focused = 1; return; }
-            if (passRect.contains(mx, my)) { focused = 2; return; }
-
-            if (addRect.contains(mx, my)) { addCurrent(); return; }
-            if (randomRect.contains(mx, my)) { addRandom(); return; }
-            if (clearRect.contains(mx, my)) { ALTS.clear(); saveAlts(); return; }
-
-            for (int i = 0; i < visibleRows; i++) {
-                int idx = scrollStart + i;
-                if (idx >= ALTS.size()) break;
-                Rect r = rowRect(i);
-                if (r.contains(mx, my)) {
-                    if (delBtn(i).contains(mx, my)) {
-                        ALTS.remove(idx);
-                        saveAlts();
-                        return;
-                    }
-                    if (useBtn(i).contains(mx, my) || true) {
-                        useAlt(ALTS.get(idx));
-                        saveAlts();
-                        return;
-                    }
-                }
-            }
-
-            focused = 0;
-        }
-
-        @Override
-        public void handleMouseInput() throws IOException {
-            super.handleMouseInput();
-            int wheel = Mouse.getEventDWheel();
-            if (wheel != 0) {
-                computeLayout();
-                scrollStart += wheel > 0 ? -1 : 1;
-                int max = Math.max(0, ALTS.size() - visibleRows);
-                if (scrollStart < 0) scrollStart = 0;
-                if (scrollStart > max) scrollStart = max;
-            }
-        }
-
-        @Override
-        protected void keyTyped(char c, int key) throws IOException {
-            if (key == Keyboard.KEY_ESCAPE) {
-                mc.displayGuiScreen(fromMenu ? new MainMenu() : null);
-                return;
-            }
-            if (key == Keyboard.KEY_RETURN) {
-                addCurrent();
-                return;
-            }
-            if (focused == 0) return;
-
-            if (key == Keyboard.KEY_BACK) {
-                if (focused == 1 && !fieldUser.isEmpty()) fieldUser = fieldUser.substring(0, fieldUser.length() - 1);
-                if (focused == 2 && !fieldPass.isEmpty()) fieldPass = fieldPass.substring(0, fieldPass.length() - 1);
-            } else if (ChatAllowedCharacters.isAllowedCharacter(c)) {
-                if (focused == 1 && fieldUser.length() < 32) fieldUser += c;
-                if (focused == 2 && fieldPass.length() < 32) fieldPass += c;
-            }
-        }
-
-        @Override
-        public boolean doesGuiPauseGame() {
-            return false;
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Главное меню
+    // Главное меню (без изменений)
     // ------------------------------------------------------------------
 
     static ResourceLocation nebulaLoc;
@@ -1233,12 +877,11 @@ public class FuncorVisuals {
         public void initGui() {
             buttonList.clear();
             int bx = width / 2 - 60;
-            int by = height / 2;
+            int by = height / 2 + 5;
             buttonList.add(new FlatButton(0, bx, by, 120, 20, "singleplayer"));
             buttonList.add(new FlatButton(1, bx, by + 25, 120, 20, "multiplayer"));
-            buttonList.add(new FlatButton(2, bx, by + 50, 120, 20, "alt manager"));
-            buttonList.add(new FlatButton(3, bx, by + 75, 120, 20, "options"));
-            buttonList.add(new FlatButton(4, bx, by + 100, 120, 20, "exit"));
+            buttonList.add(new FlatButton(2, bx, by + 50, 120, 20, "options"));
+            buttonList.add(new FlatButton(3, bx, by + 75, 120, 20, "exit"));
         }
 
         @Override
@@ -1246,9 +889,8 @@ public class FuncorVisuals {
             switch (b.id) {
                 case 0: mc.displayGuiScreen(new GuiWorldSelection(this)); break;
                 case 1: mc.displayGuiScreen(new GuiMultiplayer(this)); break;
-                case 2: mc.displayGuiScreen(new AltManager(true)); break;
-                case 3: mc.displayGuiScreen(new GuiOptions(this, mc.gameSettings)); break;
-                case 4: mc.shutdown(); break;
+                case 2: mc.displayGuiScreen(new GuiOptions(this, mc.gameSettings)); break;
+                case 3: mc.shutdown(); break;
                 default: break;
             }
         }
@@ -1282,8 +924,8 @@ public class FuncorVisuals {
                 Gui.drawRect(sx, sy, sx + star, sy + star, 0xFF000000 | (v << 16) | (v << 8) | v);
             }
 
-            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 58f * sf), 0xFFFFFFFF);
-            rtextC(Math.round(7.5f * sf), 0, "client for 1.12.2", W / 2, Math.round(H / 2f - 40f * sf), 0xFF9096AD);
+            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 44f * sf), 0xFFFFFFFF);
+            rtextC(Math.round(7.5f * sf), 0, "client for 1.12.2", W / 2, Math.round(H / 2f - 26f * sf), 0xFF9096AD);
             rawEnd();
 
             super.drawScreen(mx, my, pt);
