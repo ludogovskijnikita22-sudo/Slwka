@@ -49,7 +49,6 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.util.glu.GLU;
 
 import java.awt.Color;
 import java.awt.FontMetrics;
@@ -61,8 +60,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.FloatBuffer;
-import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -795,14 +792,14 @@ public class FuncorVisuals {
         if (CUSTOM_SKY.enabled) {
             renderCustomSky(event.getPartialTicks());
         }
-        if (NAMETAGS.enabled) {
-            renderNameTags(event.getPartialTicks());
-        }
         if (PARTICLES.enabled) {
             renderParticles();
         }
         if (JUMP_CIRCLES.enabled) {
             renderJumpCircles();
+        }
+        if (NAMETAGS.enabled) {
+            renderNameTags(event.getPartialTicks());
         }
     }
 
@@ -1261,7 +1258,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // NameTags
+    // NameTags (ручная проекция — всегда ровно над головой)
     // ------------------------------------------------------------------
 
     private static boolean rayBlockedBySolidWall(Vec3d from, Vec3d to) {
@@ -1277,14 +1274,23 @@ public class FuncorVisuals {
     private void renderNameTags(float pt) {
         Entity viewEntity = mc.getRenderViewEntity() != null ? mc.getRenderViewEntity() : mc.player;
 
-        FloatBuffer model = BufferUtils.createFloatBuffer(16);
-        FloatBuffer proj = BufferUtils.createFloatBuffer(16);
-        IntBuffer viewport = BufferUtils.createIntBuffer(16);
-        FloatBuffer win = BufferUtils.createFloatBuffer(3);
+        double camX = mc.getRenderManager().viewerPosX;
+        double camY = mc.getRenderManager().viewerPosY;
+        double camZ = mc.getRenderManager().viewerPosZ;
 
-        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, model);
-        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, proj);
-        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
+        float yaw = viewEntity.prevRotationYaw + (viewEntity.rotationYaw - viewEntity.prevRotationYaw) * pt;
+        float pitch = viewEntity.prevRotationPitch + (viewEntity.rotationPitch - viewEntity.prevRotationPitch) * pt;
+
+        double yawRad = Math.toRadians(yaw + 180.0f);
+        double pitchRad = Math.toRadians(pitch);
+        double cosY = Math.cos(yawRad);
+        double sinY = Math.sin(yawRad);
+        double cosP = Math.cos(pitchRad);
+        double sinP = Math.sin(pitchRad);
+
+        float fov = mc.gameSettings.fovSetting;
+        double f = 1.0 / Math.tan(Math.toRadians(fov / 2.0));
+        double aspect = (double) mc.displayWidth / Math.max(1, mc.displayHeight);
 
         Vec3d eyes = viewEntity.getPositionEyes(pt);
 
@@ -1319,12 +1325,28 @@ public class FuncorVisuals {
 
             if (blockedEyes && blockedTop) continue;
 
-            boolean ok = GLU.gluProject((float) ix, (float) headY, (float) iz,
-                    model, proj, viewport, win);
-            if (!ok || win.get(2) < 0f || win.get(2) > 1f) continue;
+            double dx = ix - camX;
+            double dy = headY - camY;
+            double dz = iz - camZ;
 
-            float sx = win.get(0);
-            float sy = mc.displayHeight - win.get(1);
+            // Поворот вокруг Y (камера)
+            double x1 = dx * cosY + dz * sinY;
+            double z1 = -dx * sinY + dz * cosY;
+            double y1 = dy;
+
+            // Поворот вокруг X (наклон камеры)
+            double y2 = y1 * cosP - z1 * sinP;
+            double z2 = y1 * sinP + z1 * cosP;
+            double x2 = x1;
+
+            if (z2 >= -0.1) continue; // за спиной камеры
+
+            double ndcX = (x2 * f / aspect) / (-z2);
+            double ndcY = (y2 * f) / (-z2);
+
+            float sx = (float) ((ndcX * 0.5 + 0.5) * mc.displayWidth);
+            float sy = (float) ((0.5 - ndcY * 0.5) * mc.displayHeight);
+
             if (sx < -100 || sx > mc.displayWidth + 100 || sy < -100 || sy > mc.displayHeight + 100) continue;
 
             targets.add(living);
