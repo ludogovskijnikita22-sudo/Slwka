@@ -3,6 +3,7 @@ package funcor.visuals;
 import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMainMenu;
@@ -22,6 +23,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.util.ChatAllowedCharacters;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.RayTraceResult;
@@ -63,11 +65,13 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
+import java.util.WeakHashMap;
 
 @Mod(modid = FuncorVisuals.MODID, name = "FuncorVisuals", version = "1.0",
         clientSideOnly = true, acceptedMinecraftVersions = "[1.12.2]")
@@ -76,13 +80,25 @@ public class FuncorVisuals {
     public static final String MODID = "funcorvisuals";
     static final Minecraft mc = Minecraft.getMinecraft();
 
-    static final int ACCENT = 0xFF8C9BFF;
     static final String SERVER_NAME = "FunCore";
     static final String SERVER_IP = "f1.rustix.me:30487";
 
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // УЛЬТРА-ОПТИМИЗАЦИЯ: константы
+    // ==================================================================
+
+    /** Сколько миллисекунд кэшировать видимость сущности (рейкаст). */
+    static final long VIS_CACHE_MS = 150;
+
+    /** Сколько миллисекунд кэшировать поиск цели TargetHUD. */
+    static final long TARGET_CACHE_MS = 100;
+
+    /** Максимум записей в LRU-кэше шрифта (на один размер). */
+    static final int FONT_CACHE_MAX = 512;
+
+    // ==================================================================
     // Темы
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     public static class Theme {
         public final String name;
@@ -131,7 +147,9 @@ public class FuncorVisuals {
     static int themeIndex = 0;
 
     static Theme theme() {
-        int i = Math.max(0, Math.min(THEMES.length - 1, themeIndex));
+        int i = themeIndex;
+        if (i < 0) i = 0;
+        if (i >= THEMES.length) i = THEMES.length - 1;
         return THEMES[i];
     }
 
@@ -165,9 +183,9 @@ public class FuncorVisuals {
         return null;
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
     // Категории / Настройки / Модули
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     public enum Category {
         MOVEMENT("Movement"), VISUALS("Visuals"),
@@ -227,7 +245,7 @@ public class FuncorVisuals {
         final String name;
         final Category category;
         final List<Setting> settings = new ArrayList<Setting>();
-        boolean enabled;
+        boolean enabled = false;
         int bindKey = Keyboard.KEY_NONE;
 
         Module(String name, Category category) {
@@ -275,15 +293,11 @@ public class FuncorVisuals {
         return m;
     }
 
-    // ------------------------------------------------------------------
-    // Модули
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Модули (выключены по умолчанию)
+    // ==================================================================
 
     static final Module SPRINT = add(new Module("Auto Sprint", Category.MOVEMENT) {
-        {
-            enabled = true;
-        }
-
         @Override void onTick() {
             if (mc.player.moveForward > 0 && !mc.player.isSneaking()
                     && !mc.player.collidedHorizontally
@@ -293,30 +307,19 @@ public class FuncorVisuals {
         }
     });
 
-    static final Module AMBIENCE = add(new Module("Ambience", Category.VISUALS) {
-        {
-            enabled = true;
-        }
-    });
+    static final Module AMBIENCE = add(new Module("Ambience", Category.VISUALS));
 
-    static final Module NORENDER = add(new Module("NoRender", Category.VISUALS) {
-        {
-            enabled = true;
-        }
-    });
+    static final Module NORENDER = add(new Module("NoRender", Category.VISUALS));
 
-    static final Module NAMETAGS = add(new Module("NameTags", Category.VISUALS) {
-        {
-            enabled = true;
-        }
-    });
+    static final Module NAMETAGS = add(new Module("NameTags", Category.VISUALS));
+
+    static final Module HUD = add(new Module("Hud", Category.VISUALS));
 
     static int savedClouds = -1;
 
     static final Module CUSTOM_SKY = add(new Module("Custom Sky", Category.VISUALS) {
         {
-            enabled = true;
-            settings.add(Setting.cycle("Style", new String[]{"Nebula", "Gradient", "Stars"}, 0));
+            settings.add(Setting.cycle("Style", new String[]{"Nebula", "Gradient", "Stars", "Aurora"}, 0));
             settings.add(Setting.bool("Stars", true));
             settings.add(Setting.bool("Sun & Moon", true));
             settings.add(Setting.bool("Aurora", true));
@@ -346,7 +349,6 @@ public class FuncorVisuals {
 
     static final Module CUSTOM_WORLD = add(new Module("CustomWorld", Category.VISUALS) {
         {
-            enabled = true;
             settings.add(Setting.bool("Time Control", true));
             settings.add(Setting.number("Time", 0f, 24000f, 100f, 6000f));
             settings.add(Setting.bool("No Weather", true));
@@ -366,7 +368,6 @@ public class FuncorVisuals {
 
     static final Module PARTICLES = add(new Module("Particles", Category.VISUALS) {
         {
-            enabled = true;
             settings.add(Setting.number("Rate", 0f, 20f, 1f, 6f));
             settings.add(Setting.number("Life", 200f, 5000f, 100f, 2000f));
         }
@@ -374,7 +375,6 @@ public class FuncorVisuals {
 
     static final Module JUMP_CIRCLES = add(new Module("JumpCircles", Category.VISUALS) {
         {
-            enabled = true;
             settings.add(Setting.number("Size", 0.5f, 4f, 0.1f, 1.6f));
             settings.add(Setting.number("Life", 200f, 2000f, 100f, 900f));
         }
@@ -382,7 +382,6 @@ public class FuncorVisuals {
 
     static final Module THEMES_MOD = add(new Module("Themes", Category.MISC) {
         {
-            enabled = true;
             String[] names = new String[THEMES.length];
             for (int i = 0; i < THEMES.length; i++) names[i] = THEMES[i].name;
             settings.add(Setting.cycle("Theme", names, 0));
@@ -416,9 +415,9 @@ public class FuncorVisuals {
         } catch (Throwable ignored) {}
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
     // Иконка окна
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     static void setWindowIcon() {
         int size = 32;
@@ -499,27 +498,38 @@ public class FuncorVisuals {
         }
     }
 
+    static boolean pendingHudEditor = false;
+
     @SubscribeEvent
     public void onTick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
+        if (pendingHudEditor && mc.currentScreen == null) {
+            pendingHudEditor = false;
+            mc.displayGuiScreen(new HudEditor());
+        }
         if (mc.player == null || mc.world == null) return;
-        for (Module m : MODULES) {
+
+        // ОПТ: не проходим по модулям, если всё выкл.
+        for (int i = 0, n = MODULES.size(); i < n; i++) {
+            Module m = MODULES.get(i);
             if (m.enabled) m.onTick();
         }
+
+        // ОПТ: ранний выход внутри самих методов при выключенном модуле
         updateParticles();
         updateJumpCircles();
     }
 
-    // ------------------------------------------------------------------
-    // Чат-команды: .bind / .kfg
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Чат-команды
+    // ==================================================================
 
     @SubscribeEvent
     public void onChat(ClientChatEvent e) {
         String msg = e.getMessage();
         if (msg == null) return;
         String trimmed = msg.trim();
-        if (trimmed.startsWith(".bind") || trimmed.startsWith(".kfg")) {
+        if (trimmed.startsWith(".bind") || trimmed.startsWith(".kfg") || trimmed.startsWith(".hud")) {
             e.setCanceled(true);
             handleCommand(trimmed);
         }
@@ -557,6 +567,35 @@ public class FuncorVisuals {
         String[] parts = raw.split("\\s+");
         if (parts.length == 0) return;
 
+        if (parts[0].equalsIgnoreCase(".hud")) {
+            if (parts.length < 2) {
+                HUD.toggle();
+                chatMsg("Hud: " + (HUD.enabled ? "ON" : "OFF"));
+                return;
+            }
+            String sub = parts[1].toLowerCase(Locale.ROOT);
+            if (sub.equals("on")) {
+                HUD.enabled = true; saveConfig(); chatMsg("Hud: ON");
+            } else if (sub.equals("off")) {
+                HUD.enabled = false; saveConfig(); chatMsg("Hud: OFF");
+            } else if (sub.equals("edit")) {
+                pendingHudEditor = true;
+                chatMsg("Открываю редактор HUD...");
+            } else if (sub.equals("reset")) {
+                hudWmX = 0.012f; hudWmY = 0.012f;
+                hudThX = 0.5f; hudThY = 0.78f;
+                hudAhX = 0.012f; hudAhY = 0.78f;
+                saveConfig();
+                chatMsg("Позиции HUD сброшены.");
+            } else if (sub.equals("list")) {
+                chatMsg("Hud=" + (HUD.enabled ? "ON" : "OFF")
+                        + " | Watermark/TargetHUD/ArmorHUD");
+            } else {
+                chatMsg(".hud [on/off/edit/reset/list]");
+            }
+            return;
+        }
+
         if (parts[0].equalsIgnoreCase(".bind")) {
             if (parts.length < 2) {
                 chatMsg(".bind add <модуль> <клавиша> | .bind del <модуль> | .bind list | .bind clear");
@@ -566,7 +605,8 @@ public class FuncorVisuals {
             if (sub.equals("list")) {
                 StringBuilder sb = new StringBuilder("Бинды: ");
                 boolean any = false;
-                for (Module m : MODULES) {
+                for (int i = 0, n = MODULES.size(); i < n; i++) {
+                    Module m = MODULES.get(i);
                     if (m.bindKey != Keyboard.KEY_NONE) {
                         if (any) sb.append(", ");
                         sb.append(m.name).append(" -> ").append(Keyboard.getKeyName(m.bindKey));
@@ -578,7 +618,7 @@ public class FuncorVisuals {
                 return;
             }
             if (sub.equals("clear")) {
-                for (Module m : MODULES) m.bindKey = Keyboard.KEY_NONE;
+                for (int i = 0, n = MODULES.size(); i < n; i++) MODULES.get(i).bindKey = Keyboard.KEY_NONE;
                 saveConfig();
                 chatMsg("Все бинды очищены.");
                 return;
@@ -721,9 +761,9 @@ public class FuncorVisuals {
         return dir;
     }
 
-    // ------------------------------------------------------------------
-    // Ambience
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Ambience / NoRender / NameTags events
+    // ==================================================================
 
     @SubscribeEvent
     public void onFogColors(EntityViewRenderEvent.FogColors e) {
@@ -740,10 +780,6 @@ public class FuncorVisuals {
         e.setDensity(0.015f);
         e.setCanceled(true);
     }
-
-    // ------------------------------------------------------------------
-    // NoRender
-    // ------------------------------------------------------------------
 
     @SubscribeEvent
     public void onBlockOverlay(RenderBlockOverlayEvent e) {
@@ -768,42 +804,88 @@ public class FuncorVisuals {
         if (NORENDER.enabled) e.setRoll(0f);
     }
 
-    // ------------------------------------------------------------------
-    // NameTags
-    // ------------------------------------------------------------------
-
     @SubscribeEvent
     public void onSpecialPre(RenderLivingEvent.Specials.Pre e) {
         if (NAMETAGS.enabled) e.setCanceled(true);
     }
 
-    // ------------------------------------------------------------------
-    // World render: Custom Sky + NameTags + Particles + JumpCircles
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // ОПТ: сброс GL-состояния
+    // ==================================================================
+
+    /** Возвращает GL к стандартному состоянию MC после нашего рендера. */
+    static void resetGlState() {
+        GlStateManager.enableTexture2D();
+        GlStateManager.enableLighting();
+        GlStateManager.enableCull();
+        GlStateManager.disableBlend();
+        GlStateManager.enableDepth();
+        GlStateManager.depthMask(true);
+        GlStateManager.color(1f, 1f, 1f, 1f);
+    }
+
+    // ==================================================================
+    // ОПТ: World render с ранними выходами
+    // ==================================================================
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (mc.player == null || mc.world == null) return;
+        if (!Display.isVisible()) return; // ОПТ: свёрнуто окно — скип
+
+        boolean needSky = CUSTOM_SKY.enabled;
+        boolean needPar = PARTICLES.enabled && !PARTICLES_LIST.isEmpty();
+        boolean needCir = JUMP_CIRCLES.enabled && !CIRCLES.isEmpty();
+        boolean needTags = NAMETAGS.enabled;
+        if (!needSky && !needPar && !needCir && !needTags) return;
 
         skyViewerX = mc.getRenderManager().viewerPosX;
         skyViewerY = mc.getRenderManager().viewerPosY;
         skyViewerZ = mc.getRenderManager().viewerPosZ;
 
-        if (CUSTOM_SKY.enabled) {
-            renderCustomSky(event.getPartialTicks());
-        }
-        if (PARTICLES.enabled) {
-            renderParticles();
-        }
-        if (JUMP_CIRCLES.enabled) {
-            renderJumpCircles();
-        }
-        if (NAMETAGS.enabled) {
-            renderNameTags(event.getPartialTicks());
-        }
+        float pt = event.getPartialTicks();
+
+        if (needSky) renderCustomSky(pt);
+        if (needPar) renderParticles();
+        if (needCir) renderJumpCircles();
+        if (needTags) renderNameTags(pt);
     }
 
     static double skyViewerX, skyViewerY, skyViewerZ;
+
+    // ==================================================================
+    // Custom Sky (ОПТ: без pushAttrib/popAttrib)
+    // ==================================================================
+
+    /** Предпосчитанные звёзды. */
+    static class Star {
+        float x, y, z;         // на единичной сфере
+        float size;
+        float sinPhase, cosPhase; // для twinkle через формулу сложения
+        boolean tinted;
+    }
+
+    static final Star[] STARS;
+
+    static {
+        Random rnd = new Random(1337);
+        int n = 140;
+        STARS = new Star[n];
+        for (int i = 0; i < n; i++) {
+            double theta = rnd.nextDouble() * Math.PI * 2.0;
+            double phi = Math.acos(2.0 * rnd.nextDouble() - 1.0);
+            Star s = new Star();
+            s.x = (float) (Math.sin(phi) * Math.cos(theta));
+            s.y = (float) Math.cos(phi);
+            s.z = (float) (Math.sin(phi) * Math.sin(theta));
+            s.size = 0.35f + rnd.nextFloat() * 0.55f;
+            s.tinted = (i % 4 == 0);
+            double ph = i * 1.7;
+            s.sinPhase = (float) Math.sin(ph);
+            s.cosPhase = (float) Math.cos(ph);
+            STARS[i] = s;
+        }
+    }
 
     private void renderCustomSky(float pt) {
         int style = CUSTOM_SKY.getCycle("Style", 0);
@@ -815,9 +897,6 @@ public class FuncorVisuals {
         float topR = ((th.skyTop >> 16) & 255) / 255f;
         float topG = ((th.skyTop >> 8) & 255) / 255f;
         float topB = (th.skyTop & 255) / 255f;
-        float midR = ((th.skyMid >> 16) & 255) / 255f;
-        float midG = ((th.skyMid >> 8) & 255) / 255f;
-        float midB = (th.skyMid & 255) / 255f;
         float botR = ((th.skyBottom >> 16) & 255) / 255f;
         float botG = ((th.skyBottom >> 8) & 255) / 255f;
         float botB = (th.skyBottom & 255) / 255f;
@@ -825,7 +904,7 @@ public class FuncorVisuals {
         float accG = ((th.accent >> 8) & 255) / 255f;
         float accB = (th.accent & 255) / 255f;
 
-        GlStateManager.pushAttrib();
+        // ОПТ: без pushAttrib/popAttrib — выставляем нужное, потом resetGlState()
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
         GlStateManager.disableCull();
@@ -835,6 +914,7 @@ public class FuncorVisuals {
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
 
+        // Один quad градиента на глубине 1.0 (только там, где мир не записал глубину)
         GL11.glDepthRange(1.0, 1.0);
 
         GL11.glMatrixMode(GL11.GL_PROJECTION);
@@ -855,13 +935,6 @@ public class FuncorVisuals {
         buf.pos(-1f, 1f, 0f).color(topR, topG, topB, 1f).endVertex();
         ts.draw();
 
-        buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buf.pos(-1f, -0.25f, 0f).color(midR, midG, midB, 0f).endVertex();
-        buf.pos(1f, -0.25f, 0f).color(midR, midG, midB, 0f).endVertex();
-        buf.pos(1f, 0.35f, 0f).color(midR, midG, midB, 0.5f).endVertex();
-        buf.pos(-1f, 0.35f, 0f).color(midR, midG, midB, 0.5f).endVertex();
-        ts.draw();
-
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPopMatrix();
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
@@ -871,7 +944,7 @@ public class FuncorVisuals {
 
         long worldTime = mc.world.getWorldTime();
         double celestialRad = Math.toRadians((worldTime % 24000L) / 24000.0 * 360.0);
-        double R = 200.0;
+        double R = 100.0;
 
         if (showStars) {
             float density = style == 2 ? 1.0f : (style == 0 ? 0.75f : 0.45f);
@@ -880,63 +953,51 @@ public class FuncorVisuals {
         if (showSunMoon) {
             drawCelestialWorld(accR, accG, accB, celestialRad, R);
         }
-        if (showAurora) {
-            if (style == 0) {
-                drawHorizonGlowWorld(accR, accG, accB, R, 28f, true);
-            } else if (style == 1) {
-                drawHorizonGlowWorld(accR, accG, accB, R, 18f, false);
-            }
+        if (showAurora || style == 3) {
+            drawAuroraWorld(accR, accG, accB, R);
         }
 
-        GL11.glDepthFunc(GL11.GL_LEQUAL);
-        GlStateManager.depthMask(true);
-        GlStateManager.disableBlend();
-        GlStateManager.enableCull();
-        GlStateManager.enableLighting();
-        GlStateManager.enableTexture2D();
-        GlStateManager.color(1f, 1f, 1f, 1f);
-
-        GlStateManager.popAttrib();
+        resetGlState();
     }
 
     private void drawStarsWorld(float accR, float accG, float accB, float density,
                                 double celestialRad, double R) {
-        Random rnd = new Random(1337);
-        int count = (int) (140 * density);
+        // ОПТ: sin/cos времени один раз + тригонометрия сложения углов
         long time = System.currentTimeMillis();
-        double cos = Math.cos(celestialRad);
-        double sin = Math.sin(celestialRad);
+        double t = time / 500.0;
+        float sinT = (float) Math.sin(t);
+        float cosT = (float) Math.cos(t);
+
+        float cos = (float) Math.cos(celestialRad);
+        float sin = (float) Math.sin(celestialRad);
+
+        int count = (int) (STARS.length * density);
 
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
 
         for (int i = 0; i < count; i++) {
-            double theta = rnd.nextDouble() * Math.PI * 2.0;
-            double phi = Math.acos(2.0 * rnd.nextDouble() - 1.0);
-            double dx = Math.sin(phi) * Math.cos(theta);
-            double dy = Math.cos(phi);
-            double dz = Math.sin(phi) * Math.sin(theta);
+            Star s = STARS[i];
 
-            double dx2 = dx * cos - dy * sin;
-            double dy2 = dx * sin + dy * cos;
-            double dz2 = dz;
+            float dx = s.x * cos - s.y * sin;
+            float dy = s.x * sin + s.y * cos;
+            float dz = s.z;
 
-            if (dy2 < -0.25) continue;
+            if (dy < -0.25f) continue;
 
-            double cx = skyViewerX + dx2 * R;
-            double cy = skyViewerY + dy2 * R;
-            double cz = skyViewerZ + dz2 * R;
+            float cx = (float) (skyViewerX + dx * R);
+            float cy = (float) (skyViewerY + dy * R);
+            float cz = (float) (skyViewerZ + dz * R);
 
-            float tw = 0.55f + 0.45f * (float) Math.sin(time / 500.0 + i * 1.7);
-            float size = 0.55f + rnd.nextFloat() * 0.9f;
-            boolean tinted = (i % 4 == 0);
-            float r = tinted ? accR : 1f;
-            float g = tinted ? accG : 1f;
-            float b = tinted ? accB : 1f;
+            float tw = 0.55f + 0.45f * (sinT * s.cosPhase + cosT * s.sinPhase);
+
+            float r = s.tinted ? accR : 1f;
+            float g = s.tinted ? accG : 1f;
+            float b = s.tinted ? accB : 1f;
             float a = 0.35f + 0.65f * tw;
 
-            addBillboard(buf, cx, cy, cz, size, r, g, b, a);
+            addBillboard(buf, cx, cy, cz, s.size, r, g, b, a);
         }
         ts.draw();
     }
@@ -953,11 +1014,11 @@ public class FuncorVisuals {
         double sz = skyViewerZ;
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        addBillboard(buf, sx, sy, sz, 8.0f, 1f, 0.96f, 0.85f, 1f);
+        addBillboard(buf, sx, sy, sz, 6.0f, 1f, 0.96f, 0.85f, 1f);
         ts.draw();
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        addBillboard(buf, sx, sy, sz, 18.0f, accR, accG, accB, 0.18f);
+        addBillboard(buf, sx, sy, sz, 14.0f, accR, accG, accB, 0.18f);
         ts.draw();
 
         double mx = skyViewerX - sdx * R;
@@ -965,37 +1026,50 @@ public class FuncorVisuals {
         double mz = skyViewerZ;
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        addBillboard(buf, mx, my, mz, 6.0f, 0.92f, 0.95f, 1f, 0.95f);
+        addBillboard(buf, mx, my, mz, 4.5f, 0.92f, 0.95f, 1f, 0.95f);
         ts.draw();
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        addBillboard(buf, mx, my, mz, 14.0f, accR, accG, accB, 0.16f);
+        addBillboard(buf, mx, my, mz, 11.0f, accR, accG, accB, 0.16f);
         ts.draw();
     }
 
-    private void drawHorizonGlowWorld(float accR, float accG, float accB,
-                                      double R, float height, boolean wave) {
+    private void drawAuroraWorld(float accR, float accG, float accB, double R) {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
-        int segs = 36;
         long t = System.currentTimeMillis();
 
-        buf.begin(GL11.GL_QUAD_STRIP, DefaultVertexFormats.POSITION_COLOR);
-        for (int i = 0; i <= segs; i++) {
-            double ang = (i / (double) segs) * Math.PI * 2.0;
-            double x = Math.cos(ang) * R;
-            double z = Math.sin(ang) * R;
-            double w = wave ? Math.sin(ang * 3.0 + t / 2000.0) * 6.0 : 0.0;
+        int bands = 4;
+        int segs = 32;
 
-            double y1 = skyViewerY;
-            double y2 = skyViewerY + height + w;
+        for (int band = 0; band < bands; band++) {
+            double angOffset = (band / (double) bands) * Math.PI * 2.0;
+            float baseY = 22f + band * 12f;
 
-            float edge = 0.35f + 0.35f * (float) Math.sin(ang * 2.0 + t / 3000.0);
+            buf.begin(GL11.GL_QUAD_STRIP, DefaultVertexFormats.POSITION_COLOR);
+            for (int i = 0; i <= segs; i++) {
+                double u = i / (double) segs;
+                double ang = u * Math.PI * 1.6 + angOffset + t / 6000.0;
+                double rad = R * 0.85;
+                double x = skyViewerX + Math.cos(ang) * rad;
+                double z = skyViewerZ + Math.sin(ang) * rad;
 
-            buf.pos(skyViewerX + x, y1, skyViewerZ + z).color(accR, accG, accB, 0.28f * edge).endVertex();
-            buf.pos(skyViewerX + x, y2, skyViewerZ + z).color(accR, accG, accB, 0f).endVertex();
+                double wave = Math.sin(u * 8.0 + t / 1600.0 + band) * 6.0;
+                double y1 = skyViewerY + baseY + wave;
+                double y2 = y1 + 28.0 + Math.cos(u * 5.0 - t / 1800.0) * 5.0;
+
+                float edge = (float) (1.0 - Math.abs(u - 0.5) * 1.6);
+                if (edge < 0f) edge = 0f;
+
+                float r1 = 0.25f + accR * 0.25f;
+                float g1 = 0.95f;
+                float b1 = 0.65f + accB * 0.25f;
+
+                buf.pos(x, y1, z).color(r1, g1, b1, 0.30f * edge).endVertex();
+                buf.pos(x, y2, z).color(accR, accG, accB, 0f).endVertex();
+            }
+            ts.draw();
         }
-        ts.draw();
     }
 
     private void addBillboard(BufferBuilder buf, double cx, double cy, double cz,
@@ -1051,9 +1125,9 @@ public class FuncorVisuals {
         buf.pos(x4, y4, z4).color(r, g, b, a).endVertex();
     }
 
-    // ------------------------------------------------------------------
-    // Particles
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // Particles / JumpCircles (ОПТ: ранний выход)
+    // ==================================================================
 
     static class FvParticle {
         double x, y, z;
@@ -1066,20 +1140,23 @@ public class FuncorVisuals {
     static final List<FvParticle> PARTICLES_LIST = new ArrayList<FvParticle>();
 
     static void updateParticles() {
+        // ОПТ: если выкл и пусто — не итерируем
+        if (!PARTICLES.enabled && PARTICLES_LIST.isEmpty()) return;
         if (mc.player == null || mc.world == null) return;
 
         long now = System.currentTimeMillis();
         long life = Math.max(100L, (long) PARTICLES.getNum("Life", 2000f));
 
+        // удаление просроченных
         Iterator<FvParticle> it = PARTICLES_LIST.iterator();
         while (it.hasNext()) {
             FvParticle p = it.next();
-            if (now - p.spawnTime > life) {
-                it.remove();
-            }
+            if (now - p.spawnTime > life) it.remove();
         }
 
-        for (FvParticle p : PARTICLES_LIST) {
+        // движение
+        for (int i = 0, n = PARTICLES_LIST.size(); i < n; i++) {
+            FvParticle p = PARTICLES_LIST.get(i);
             p.x += p.vx;
             p.y += p.vy;
             p.z += p.vz;
@@ -1094,7 +1171,8 @@ public class FuncorVisuals {
                 float pg = ((acc >> 8) & 255) / 255f;
                 float pb = (acc & 255) / 255f;
 
-                for (int i = 0; i < Math.max(1, rate / 2); i++) {
+                int spawn = Math.max(1, rate / 2);
+                for (int i = 0; i < spawn; i++) {
                     FvParticle p = new FvParticle();
                     double angle = mc.world.rand.nextDouble() * Math.PI * 2;
                     double dist = 0.5 + mc.world.rand.nextDouble() * 2.0;
@@ -1106,9 +1184,7 @@ public class FuncorVisuals {
                     p.vz = (mc.world.rand.nextDouble() - 0.5) * 0.02;
                     p.spawnTime = now;
                     p.size = 0.04f + mc.world.rand.nextFloat() * 0.04f;
-                    p.r = pr;
-                    p.g = pg;
-                    p.b = pb;
+                    p.r = pr; p.g = pg; p.b = pb;
                     p.a = 0.85f;
                     PARTICLES_LIST.add(p);
                 }
@@ -1119,7 +1195,7 @@ public class FuncorVisuals {
     private void renderParticles() {
         if (PARTICLES_LIST.isEmpty()) return;
 
-        GlStateManager.pushAttrib();
+        // ОПТ: без pushAttrib, потом resetGlState()
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
         GlStateManager.disableCull();
@@ -1134,7 +1210,8 @@ public class FuncorVisuals {
         long now = System.currentTimeMillis();
         long life = Math.max(100L, (long) PARTICLES.getNum("Life", 2000f));
 
-        for (FvParticle p : PARTICLES_LIST) {
+        for (int i = 0, n = PARTICLES_LIST.size(); i < n; i++) {
+            FvParticle p = PARTICLES_LIST.get(i);
             float age = (now - p.spawnTime) / (float) life;
             float alpha = p.a * (1f - age);
             if (alpha <= 0.01f) continue;
@@ -1142,18 +1219,8 @@ public class FuncorVisuals {
         }
         ts.draw();
 
-        GlStateManager.depthMask(true);
-        GlStateManager.disableBlend();
-        GlStateManager.enableCull();
-        GlStateManager.enableLighting();
-        GlStateManager.enableTexture2D();
-        GlStateManager.color(1f, 1f, 1f, 1f);
-        GlStateManager.popAttrib();
+        resetGlState();
     }
-
-    // ------------------------------------------------------------------
-    // JumpCircles
-    // ------------------------------------------------------------------
 
     static class JumpCircle {
         double x, y, z;
@@ -1164,6 +1231,11 @@ public class FuncorVisuals {
     static boolean prevOnGround = true;
 
     static void updateJumpCircles() {
+        if (!JUMP_CIRCLES.enabled && CIRCLES.isEmpty()) {
+            // нужно отслеживать состояние onGround, чтобы потом корректно сработало
+            if (mc.player != null) prevOnGround = mc.player.onGround;
+            return;
+        }
         if (mc.player == null || mc.world == null) return;
 
         boolean onGround = mc.player.onGround;
@@ -1183,9 +1255,7 @@ public class FuncorVisuals {
         Iterator<JumpCircle> it = CIRCLES.iterator();
         while (it.hasNext()) {
             JumpCircle c = it.next();
-            if (now - c.spawnTime > life) {
-                it.remove();
-            }
+            if (now - c.spawnTime > life) it.remove();
         }
     }
 
@@ -1199,7 +1269,7 @@ public class FuncorVisuals {
         float accG = ((acc >> 8) & 255) / 255f;
         float accB = (acc & 255) / 255f;
 
-        GlStateManager.pushAttrib();
+        // ОПТ: без pushAttrib
         GlStateManager.disableTexture2D();
         GlStateManager.disableLighting();
         GlStateManager.disableCull();
@@ -1218,7 +1288,8 @@ public class FuncorVisuals {
 
         float maxSize = JUMP_CIRCLES.getNum("Size", 1.6f);
 
-        for (JumpCircle c : CIRCLES) {
+        for (int ci = 0, cn = CIRCLES.size(); ci < cn; ci++) {
+            JumpCircle c = CIRCLES.get(ci);
             float progress = (now - c.spawnTime) / (float) life;
             if (progress < 0f || progress > 1f) continue;
 
@@ -1230,7 +1301,7 @@ public class FuncorVisuals {
             double cy = c.y - ry;
             double cz = c.z - rz;
 
-            int segs = 48;
+            int segs = 32; // ОПТ: было 48 — визуально не отличимо
             buf.begin(GL11.GL_TRIANGLE_STRIP, DefaultVertexFormats.POSITION_COLOR);
             for (int i = 0; i <= segs; i++) {
                 double ang = (i / (double) segs) * Math.PI * 2.0;
@@ -1248,18 +1319,19 @@ public class FuncorVisuals {
             ts.draw();
         }
 
-        GlStateManager.depthMask(true);
-        GlStateManager.disableBlend();
-        GlStateManager.enableCull();
-        GlStateManager.enableLighting();
-        GlStateManager.enableTexture2D();
-        GlStateManager.color(1f, 1f, 1f, 1f);
-        GlStateManager.popAttrib();
+        resetGlState();
     }
 
-    // ------------------------------------------------------------------
-    // NameTags (ручная проекция — всегда ровно над головой)
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // ОПТ: NameTags с throttle-кэшем видимости
+    // ==================================================================
+
+    static class VisCache {
+        long lastCheck;
+        boolean visible;
+    }
+
+    static final WeakHashMap<Entity, VisCache> VIS_CACHE = new WeakHashMap<Entity, VisCache>();
 
     private static boolean rayBlockedBySolidWall(Vec3d from, Vec3d to) {
         RayTraceResult hit = mc.world.rayTraceBlocks(from, to, false, true, false);
@@ -1271,8 +1343,36 @@ public class FuncorVisuals {
         return state.isOpaqueCube() && block.isFullBlock(state) && state.getMaterial().blocksMovement();
     }
 
+    private static boolean isVisibleThrottled(EntityLivingBase living, Vec3d eyes, float pt) {
+        long now = System.currentTimeMillis();
+        VisCache c = VIS_CACHE.get(living);
+        if (c == null) {
+            c = new VisCache();
+            VIS_CACHE.put(living, c);
+        }
+        if (now - c.lastCheck < VIS_CACHE_MS) return c.visible;
+
+        double ix = living.lastTickPosX + (living.posX - living.lastTickPosX) * pt;
+        double iy = living.lastTickPosY + (living.posY - living.lastTickPosY) * pt;
+        double iz = living.lastTickPosZ + (living.posZ - living.lastTickPosZ) * pt;
+
+        double eyeH = Math.max(0.1, living.getEyeHeight());
+        double topH = Math.max(living.height * 0.85, eyeH + 0.1);
+
+        Vec3d targetEyes = new Vec3d(ix, iy + eyeH, iz);
+        Vec3d targetTop = new Vec3d(ix, iy + topH, iz);
+
+        boolean blockedEyes = rayBlockedBySolidWall(eyes, targetEyes);
+        boolean blockedTop = rayBlockedBySolidWall(eyes, targetTop);
+
+        c.visible = !(blockedEyes && blockedTop);
+        c.lastCheck = now;
+        return c.visible;
+    }
+
     private void renderNameTags(float pt) {
         Entity viewEntity = mc.getRenderViewEntity() != null ? mc.getRenderViewEntity() : mc.player;
+        if (viewEntity == null) return;
 
         double camX = mc.getRenderManager().viewerPosX;
         double camY = mc.getRenderManager().viewerPosY;
@@ -1283,21 +1383,23 @@ public class FuncorVisuals {
 
         double yawRad = Math.toRadians(yaw + 180.0f);
         double pitchRad = Math.toRadians(pitch);
-        double cosY = Math.cos(yawRad);
-        double sinY = Math.sin(yawRad);
-        double cosP = Math.cos(pitchRad);
-        double sinP = Math.sin(pitchRad);
+        float cosY = (float) Math.cos(yawRad);
+        float sinY = (float) Math.sin(yawRad);
+        float cosP = (float) Math.cos(pitchRad);
+        float sinP = (float) Math.sin(pitchRad);
 
         float fov = mc.gameSettings.fovSetting;
-        double f = 1.0 / Math.tan(Math.toRadians(fov / 2.0));
-        double aspect = (double) mc.displayWidth / Math.max(1, mc.displayHeight);
+        float f = (float) (1.0 / Math.tan(Math.toRadians(fov / 2.0)));
+        float aspect = (float) mc.displayWidth / Math.max(1, mc.displayHeight);
 
         Vec3d eyes = viewEntity.getPositionEyes(pt);
 
         List<EntityLivingBase> targets = new ArrayList<EntityLivingBase>();
         List<float[]> screenCoords = new ArrayList<float[]>();
 
-        for (Entity e : mc.world.loadedEntityList) {
+        List<Entity> entities = mc.world.loadedEntityList;
+        for (int i = 0, n = entities.size(); i < n; i++) {
+            Entity e = entities.get(i);
             if (!(e instanceof EntityLivingBase)) continue;
             if (e == viewEntity) continue;
             if (e.isInvisible()) continue;
@@ -1308,44 +1410,33 @@ public class FuncorVisuals {
             double distSq = viewEntity.getDistanceSq(living);
             if (distSq > 64.0 * 64.0) continue;
 
+            if (!isVisibleThrottled(living, eyes, pt)) continue;
+
             double ix = living.lastTickPosX + (living.posX - living.lastTickPosX) * pt;
             double iy = living.lastTickPosY + (living.posY - living.lastTickPosY) * pt;
             double iz = living.lastTickPosZ + (living.posZ - living.lastTickPosZ) * pt;
 
-            double headY = iy + living.height + 0.35;
-
-            double eyeH = Math.max(0.1, living.getEyeHeight());
-            double topH = Math.max(living.height * 0.85, eyeH + 0.1);
-
-            Vec3d targetEyes = new Vec3d(ix, iy + eyeH, iz);
-            Vec3d targetTop = new Vec3d(ix, iy + topH, iz);
-
-            boolean blockedEyes = rayBlockedBySolidWall(eyes, targetEyes);
-            boolean blockedTop = rayBlockedBySolidWall(eyes, targetTop);
-
-            if (blockedEyes && blockedTop) continue;
+            double headY = iy + living.height + 0.02;
 
             double dx = ix - camX;
             double dy = headY - camY;
             double dz = iz - camZ;
 
-            // Поворот вокруг Y (камера)
-            double x1 = dx * cosY + dz * sinY;
-            double z1 = -dx * sinY + dz * cosY;
-            double y1 = dy;
+            float x1 = (float) (dx * cosY + dz * sinY);
+            float z1 = (float) (-dx * sinY + dz * cosY);
+            float y1 = (float) dy;
 
-            // Поворот вокруг X (наклон камеры)
-            double y2 = y1 * cosP - z1 * sinP;
-            double z2 = y1 * sinP + z1 * cosP;
-            double x2 = x1;
+            float y2 = y1 * cosP - z1 * sinP;
+            float z2 = y1 * sinP + z1 * cosP;
+            float x2 = x1;
 
-            if (z2 >= -0.1) continue; // за спиной камеры
+            if (z2 >= -0.1f) continue;
 
-            double ndcX = (x2 * f / aspect) / (-z2);
-            double ndcY = (y2 * f) / (-z2);
+            float ndcX = (x2 * f / aspect) / (-z2);
+            float ndcY = (y2 * f) / (-z2);
 
-            float sx = (float) ((ndcX * 0.5 + 0.5) * mc.displayWidth);
-            float sy = (float) ((0.5 - ndcY * 0.5) * mc.displayHeight);
+            float sx = (ndcX * 0.5f + 0.5f) * mc.displayWidth;
+            float sy = (0.5f - ndcY * 0.5f) * mc.displayHeight;
 
             if (sx < -100 || sx > mc.displayWidth + 100 || sy < -100 || sy > mc.displayHeight + 100) continue;
 
@@ -1358,9 +1449,11 @@ public class FuncorVisuals {
         updateScale();
         int S = sf;
         int uiPx = Math.round(9.5f * S);
-        int acc = accent();
+        Theme th = theme();
+        int acc = th.accent;
+        int bg = th.bg;
+        int sep = th.sep;
 
-        GlStateManager.pushAttrib();
         GlStateManager.pushMatrix();
         GlStateManager.matrixMode(5889);
         GlStateManager.pushMatrix();
@@ -1372,16 +1465,14 @@ public class FuncorVisuals {
         GlStateManager.disableDepth();
         GlStateManager.enableBlend();
 
-        for (int i = 0; i < targets.size(); i++) {
+        for (int i = 0, n = targets.size(); i < n; i++) {
             EntityLivingBase living = targets.get(i);
             float[] sc = screenCoords.get(i);
             float sx = sc[0];
             float sy = sc[1];
 
             String name = living.getName();
-            if (name == null || name.isEmpty()) {
-                name = living.getClass().getSimpleName();
-            }
+            if (name == null || name.isEmpty()) name = living.getClass().getSimpleName();
             if (living instanceof EntityPlayer) {
                 double dist = viewEntity.getDistance(living);
                 name = name + " " + String.format(Locale.US, "%.0fm", dist);
@@ -1391,9 +1482,9 @@ public class FuncorVisuals {
             float w = tw + 12f * S;
             float h = 16f * S;
             float x1 = sx - w / 2f;
-            float y1 = sy - h;
+            float y1 = sy - h - 1f * S;
 
-            rrect(x1, y1, x1 + w, y1 + h, 5f * S, withAlpha(theme().bg, 0.88f));
+            rrect(x1, y1, x1 + w, y1 + h, 5f * S, withAlpha(bg, 0.88f));
             rrect(x1 + 2f * S, y1 + 3f * S, x1 + 3.5f * S, y1 + h - 3f * S, 0.75f * S, acc);
             rtext(uiPx, 0, name, Math.round(x1 + 6f * S), Math.round(y1 + h / 2f), 0xFFFFFFFF);
 
@@ -1401,7 +1492,7 @@ public class FuncorVisuals {
             float hp = Math.max(0f, Math.min(maxHp, living.getHealth()));
             float barW = w - 8f * S;
             float barY = y1 + h - 2f * S;
-            rrect(x1 + 4f * S, barY, x1 + 4f * S + barW, barY + 1.5f * S, 0.75f * S, theme().sep);
+            rrect(x1 + 4f * S, barY, x1 + 4f * S + barW, barY + 1.5f * S, 0.75f * S, sep);
             rrect(x1 + 4f * S, barY, x1 + 4f * S + barW * (hp / maxHp), barY + 1.5f * S, 0.75f * S, acc);
         }
 
@@ -1410,12 +1501,247 @@ public class FuncorVisuals {
         GlStateManager.popMatrix();
         GlStateManager.matrixMode(5888);
         GlStateManager.popMatrix();
-        GlStateManager.popAttrib();
+
+        resetGlState();
     }
 
-    // ------------------------------------------------------------------
-    // Watermark HUD
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // HUD
+    // ==================================================================
+
+    static float hudWmX = 0.012f, hudWmY = 0.012f;
+    static float hudThX = 0.5f, hudThY = 0.78f;
+    static float hudAhX = 0.012f, hudAhY = 0.78f;
+
+    static class HudBounds {
+        float x1, y1, x2, y2;
+
+        HudBounds(float x1, float y1, float x2, float y2) {
+            this.x1 = x1;
+            this.y1 = y1;
+            this.x2 = x2;
+            this.y2 = y2;
+        }
+
+        boolean contains(float x, float y) {
+            return x >= x1 && x <= x2 && y >= y1 && y <= y2;
+        }
+    }
+
+    static HudBounds bWm, bTh, bAh;
+
+    // ОПТ: кэш цели
+    static EntityLivingBase cachedHudTarget;
+    static long lastHudTargetCheck;
+
+    static EntityLivingBase getHudTarget() {
+        long now = System.currentTimeMillis();
+        if (cachedHudTarget != null && now - lastHudTargetCheck < TARGET_CACHE_MS
+                && !cachedHudTarget.isDead && cachedHudTarget.getHealth() > 0f) {
+            return cachedHudTarget;
+        }
+        if (mc.player == null || mc.world == null) return null;
+
+        EntityLivingBase best = null;
+        double bestSq = 40.0 * 40.0;
+        List<Entity> entities = mc.world.loadedEntityList;
+        for (int i = 0, n = entities.size(); i < n; i++) {
+            Entity e = entities.get(i);
+            if (!(e instanceof EntityLivingBase)) continue;
+            if (e == mc.player) continue;
+            EntityLivingBase l = (EntityLivingBase) e;
+            if (l.isDead || l.getHealth() <= 0f) continue;
+            double d2 = mc.player.getDistanceSq(l);
+            if (d2 < bestSq) {
+                bestSq = d2;
+                best = l;
+            }
+        }
+        cachedHudTarget = best;
+        lastHudTargetCheck = now;
+        return best;
+    }
+
+    static void drawHudElements(boolean editor, int mx, int my) {
+        if (mc.player == null || mc.world == null) return;
+        updateScale();
+        int S = sf;
+        int W = mc.displayWidth, H = mc.displayHeight;
+        Theme th = theme();
+        int acc = th.accent;
+
+        rawBegin();
+
+        // Watermark
+        {
+            float x = hudWmX * W;
+            float y = hudWmY * H;
+            int px = Math.round(11 * S);
+            String name = "FuncorVisuals";
+            int tw = rtextW(px, 1, name);
+            float pad = 8 * S;
+            float dot = 4 * S;
+            float gap = 4 * S;
+            float w = pad * 2 + dot + gap + tw;
+            float h = 22 * S;
+
+            rrect(x, y, x + w, y + h, 6f * S, withAlpha(th.bg, 0.85f));
+            rrect(x + pad, y + h / 2f - dot / 2f, x + pad + dot, y + h / 2f + dot / 2f, dot / 2f, acc);
+            rtext(px, 1, name, Math.round(x + pad + dot + gap), Math.round(y + h / 2f), 0xFFFFFFFF);
+
+            bWm = new HudBounds(x, y, x + w, y + h);
+        }
+
+        // TargetHUD
+        {
+            EntityLivingBase target = getHudTarget();
+            if (target == null && editor) target = mc.player;
+
+            if (target != null) {
+                float cx = hudThX * W;
+                float cy = hudThY * H;
+                float panelW = 150 * S;
+                float panelH = 44 * S;
+                float x1 = cx - panelW / 2f;
+                float y1 = cy - panelH / 2f;
+
+                rrect(x1, y1, x1 + panelW, y1 + panelH, 6f * S, 0xE60D111A);
+
+                float av = 34 * S;
+                float ax = x1 + 5 * S;
+                float ay = y1 + (panelH - av) / 2f;
+
+                rrect(ax, ay, ax + av, ay + av, 5f * S, 0xFF1B2030);
+
+                if (target instanceof AbstractClientPlayer) {
+                    AbstractClientPlayer p = (AbstractClientPlayer) target;
+                    GlStateManager.enableTexture2D();
+                    GlStateManager.enableBlend();
+                    GlStateManager.color(1f, 1f, 1f, 1f);
+                    mc.getTextureManager().bindTexture(p.getLocationSkin());
+                    Gui.drawScaledCustomSizeModalRect(ax + 1 * S, ay + 1 * S, 8, 8, 8, 8,
+                            av - 2 * S, av - 2 * S, 64, 64);
+                } else {
+                    String init = target.getName().isEmpty() ? "?" : target.getName().substring(0, 1).toUpperCase();
+                    rtextC(Math.round(14 * S), 1, init,
+                            Math.round(ax + av / 2f), Math.round(ay + av / 2f), acc);
+                }
+
+                String nm = target.getName();
+                if (nm == null || nm.isEmpty()) nm = "Target";
+                rtext(Math.round(10.5f * S), 1, nm,
+                        Math.round(ax + av + 8 * S), Math.round(y1 + 13 * S), 0xFFFFFFFF);
+
+                float hp = Math.max(0f, target.getHealth());
+                float maxHp = Math.max(1f, target.getMaxHealth());
+                float ratio = hp / maxHp;
+                int marks = 6;
+                int active = (int) Math.ceil(ratio * marks);
+                float markX = ax + av + 8 * S;
+                float markY = y1 + 27 * S;
+                for (int i = 0; i < marks; i++) {
+                    int col = (i < active) ? acc : 0xFF5C6478;
+                    rtext(Math.round(8f * S), 1, "x", Math.round(markX + i * 8.5f * S), Math.round(markY), col);
+                }
+
+                float cr = 11 * S;
+                float ccx = x1 + panelW - 19 * S;
+                float ccy = y1 + panelH / 2f;
+                rrect(ccx - cr, ccy - cr, ccx + cr, ccy + cr, cr, 0xFFFFFFFF);
+                rrect(ccx - cr + 2.2f * S, ccy - cr + 2.2f * S, ccx + cr - 2.2f * S, ccy + cr - 2.2f * S,
+                        Math.max(1f, cr - 2.2f * S), 0xF20D111A);
+                String hpStr = String.valueOf((int) Math.ceil(hp));
+                rtextC(Math.round(10f * S), 1, hpStr, Math.round(ccx), Math.round(ccy), 0xFFFFFFFF);
+
+                bTh = new HudBounds(x1, y1, x1 + panelW, y1 + panelH);
+            } else {
+                bTh = null;
+            }
+        }
+
+        // ArmorHUD
+        {
+            List<ItemStack> armors = new ArrayList<ItemStack>();
+            if (mc.player != null) {
+                for (int i = 3; i >= 0; i--) {
+                    ItemStack st = mc.player.inventory.armorInventory.get(i);
+                    if (st != null && !st.isEmpty()) armors.add(st);
+                }
+            }
+            if (armors.isEmpty() && editor) armors.add(ItemStack.EMPTY);
+
+            if (!armors.isEmpty() && (HUD.enabled || editor)) {
+                float x = hudAhX * W;
+                float y = hudAhY * H;
+                float rowH = 18 * S;
+                float pad = 6 * S;
+                float w = 118 * S;
+                float h = pad * 2 + armors.size() * rowH;
+
+                rrect(x, y, x + w, y + h, 6f * S, withAlpha(th.bg, 0.85f));
+
+                float cy = y + pad;
+                for (int i = 0, n = armors.size(); i < n; i++) {
+                    ItemStack st = armors.get(i);
+                    String label;
+                    String dur;
+                    if (st == null || st.isEmpty()) {
+                        label = "Armor";
+                        dur = "-";
+                    } else {
+                        label = armorName(st);
+                        int maxD = st.getMaxDamage();
+                        dur = maxD <= 0 ? "∞" : (maxD - st.getItemDamage()) + "/" + maxD;
+                    }
+                    rtext(Math.round(9f * S), 0, label, Math.round(x + pad), Math.round(cy + rowH / 2f - 2 * S), 0xFFFFFFFF);
+                    int dw = rtextW(Math.round(8f * S), 0, dur);
+                    rtext(Math.round(8f * S), 0, dur,
+                            Math.round(x + w - pad - dw), Math.round(cy + rowH / 2f - 2 * S), 0xFFB8C0D8);
+
+                    if (st != null && !st.isEmpty() && st.getMaxDamage() > 0) {
+                        float dmg = 1f - (st.getItemDamage() / (float) st.getMaxDamage());
+                        float bx1 = x + pad;
+                        float bx2 = x + w - pad;
+                        float by1 = cy + rowH - 5 * S;
+                        float by2 = by1 + 2.2f * S;
+                        rrect(bx1, by1, bx2, by2, 1.1f * S, th.sep);
+                        rrect(bx1, by1, bx1 + (bx2 - bx1) * dmg, by2, 1.1f * S, acc);
+                    }
+                    cy += rowH;
+                }
+                bAh = new HudBounds(x, y, x + w, y + h);
+            } else {
+                bAh = null;
+            }
+        }
+
+        if (editor) {
+            HudBounds[] arr = {bWm, bTh, bAh};
+            for (HudBounds b : arr) {
+                if (b == null) continue;
+                boolean hov = b.contains(mx, my);
+                int c = hov ? 0xFFFFFFFF : acc;
+                int x1 = Math.round(b.x1) - 2, y1 = Math.round(b.y1) - 2;
+                int x2 = Math.round(b.x2) + 2, y2 = Math.round(b.y2) + 2;
+                solid(x1, y1, x2, y1 + 1, c);
+                solid(x1, y2, x2, y2 + 1, c);
+                solid(x1, y1, x1 + 1, y2 + 1, c);
+                solid(x2 - 1, y1, x2, y2 + 1, c);
+            }
+        }
+
+        rawEnd();
+        resetGlState(); // ОПТ
+    }
+
+    static String armorName(ItemStack st) {
+        String s = st.getItem().getRegistryName() != null ? st.getItem().getRegistryName().getResourcePath() : "item";
+        if (s.contains("helmet")) return "Helmet";
+        if (s.contains("chestplate")) return "Chest";
+        if (s.contains("leggings")) return "Legs";
+        if (s.contains("boots")) return "Boots";
+        return s;
+    }
 
     @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent.Post e) {
@@ -1423,33 +1749,113 @@ public class FuncorVisuals {
         if (mc.player == null || mc.world == null) return;
         if (mc.currentScreen != null) return;
         if (mc.gameSettings.showDebugInfo) return;
+        if (!HUD.enabled) return;
+        if (!Display.isVisible()) return; // ОПТ
 
-        updateScale();
-        rawBegin();
-
-        int pad = Math.round(8 * sf);
-        int px = Math.round(11 * sf);
-        String name = "FuncorVisuals";
-
-        int tw = rtextW(px, 1, name);
-        int boxW = tw + Math.round(22 * sf);
-        int boxH = Math.round(22 * sf);
-
-        rrect(pad, pad, pad + boxW, pad + boxH, Math.round(5 * sf), withAlpha(theme().bg, 0.85f));
-
-        int dotSize = Math.round(4 * sf);
-        rrect(pad + Math.round(6 * sf), pad + (boxH - dotSize) / 2,
-                pad + Math.round(6 * sf) + dotSize, pad + (boxH - dotSize) / 2 + dotSize,
-                Math.round(2 * sf), accent());
-
-        rtext(px, 1, name, pad + Math.round(13 * sf), pad + boxH / 2, 0xFFFFFFFF);
-
-        rawEnd();
+        drawHudElements(false, 0, 0);
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // HUD Editor
+    // ==================================================================
+
+    public static class HudEditor extends GuiScreen {
+
+        static int dragId = -1;
+        static float offX, offY;
+
+        @Override
+        public void drawScreen(int mx, int my, float pt) {
+            updateScale();
+            int S = sf;
+            int mxR = mx * S, myR = my * S;
+
+            rawBegin();
+            Gui.drawRect(0, 0, mc.displayWidth, mc.displayHeight, 0x99000000);
+            rawEnd();
+
+            drawHudElements(true, mxR, myR);
+
+            rawBegin();
+            rtextC(Math.round(11f * S), 0,
+                    "HUD Editor: тяни элементы мышью, ESC — сохранить",
+                    mc.displayWidth / 2, Math.round(18 * S), 0xFFFFFFFF);
+            rawEnd();
+            resetGlState();
+        }
+
+        @Override
+        protected void mouseClicked(int mx, int my, int btn) throws IOException {
+            if (btn != 0) return;
+            updateScale();
+            int S = sf;
+            int mxR = mx * S, myR = my * S;
+
+            if (bWm != null && bWm.contains(mxR, myR)) {
+                dragId = 0;
+                offX = mxR - bWm.x1;
+                offY = myR - bWm.y1;
+                return;
+            }
+            if (bTh != null && bTh.contains(mxR, myR)) {
+                dragId = 1;
+                offX = mxR - (bTh.x1 + bTh.x2) / 2f;
+                offY = myR - (bTh.y1 + bTh.y2) / 2f;
+                return;
+            }
+            if (bAh != null && bAh.contains(mxR, myR)) {
+                dragId = 2;
+                offX = mxR - bAh.x1;
+                offY = myR - bAh.y1;
+                return;
+            }
+        }
+
+        @Override
+        protected void mouseClickMove(int mx, int my, int btn, long time) {
+            if (dragId < 0) return;
+            updateScale();
+            int S = sf;
+            int W = mc.displayWidth, H = mc.displayHeight;
+            int mxR = mx * S, myR = my * S;
+
+            if (dragId == 0) {
+                hudWmX = (mxR - offX) / (float) W;
+                hudWmY = (myR - offY) / (float) H;
+            } else if (dragId == 1) {
+                hudThX = (mxR - offX) / (float) W;
+                hudThY = (myR - offY) / (float) H;
+            } else if (dragId == 2) {
+                hudAhX = (mxR - offX) / (float) W;
+                hudAhY = (myR - offY) / (float) H;
+            }
+        }
+
+        @Override
+        protected void mouseReleased(int mx, int my, int state) {
+            if (dragId >= 0) {
+                dragId = -1;
+                saveConfig();
+            }
+        }
+
+        @Override
+        protected void keyTyped(char c, int key) throws IOException {
+            if (key == Keyboard.KEY_ESCAPE) {
+                saveConfig();
+                mc.displayGuiScreen(null);
+            }
+        }
+
+        @Override
+        public boolean doesGuiPauseGame() {
+            return false;
+        }
+    }
+
+    // ==================================================================
     // Конфиг
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     static File cfgFile;
     static boolean cfgLoaded;
@@ -1478,10 +1884,18 @@ public class FuncorVisuals {
         Properties p = new Properties();
         p.setProperty("themeIndex", Integer.toString(themeIndex));
         p.setProperty("theme", theme().name);
-        for (Module m : MODULES) {
+        p.setProperty("hud.wm.x", Float.toString(hudWmX));
+        p.setProperty("hud.wm.y", Float.toString(hudWmY));
+        p.setProperty("hud.th.x", Float.toString(hudThX));
+        p.setProperty("hud.th.y", Float.toString(hudThY));
+        p.setProperty("hud.ah.x", Float.toString(hudAhX));
+        p.setProperty("hud.ah.y", Float.toString(hudAhY));
+        for (int i = 0, n = MODULES.size(); i < n; i++) {
+            Module m = MODULES.get(i);
             p.setProperty("mod." + m.name + ".enabled", Boolean.toString(m.enabled));
             p.setProperty("mod." + m.name + ".bind", Integer.toString(m.bindKey));
-            for (Setting s : m.settings) {
+            for (int j = 0, sn = m.settings.size(); j < sn; j++) {
+                Setting s = m.settings.get(j);
                 String key = "set." + m.name + "." + s.name;
                 if (s.type == Setting.Type.BOOL) {
                     p.setProperty(key, Boolean.toString(s.boolValue));
@@ -1528,14 +1942,23 @@ public class FuncorVisuals {
             } catch (Throwable ignored) {}
         }
 
-        for (Module m : MODULES) {
+        hudWmX = parseFloat(p.getProperty("hud.wm.x"), hudWmX);
+        hudWmY = parseFloat(p.getProperty("hud.wm.y"), hudWmY);
+        hudThX = parseFloat(p.getProperty("hud.th.x"), hudThX);
+        hudThY = parseFloat(p.getProperty("hud.th.y"), hudThY);
+        hudAhX = parseFloat(p.getProperty("hud.ah.x"), hudAhX);
+        hudAhY = parseFloat(p.getProperty("hud.ah.y"), hudAhY);
+
+        for (int i = 0, n = MODULES.size(); i < n; i++) {
+            Module m = MODULES.get(i);
             String en = p.getProperty("mod." + m.name + ".enabled");
             if (en != null) m.enabled = Boolean.parseBoolean(en);
             String bnd = p.getProperty("mod." + m.name + ".bind");
             if (bnd != null) {
                 try { m.bindKey = Integer.parseInt(bnd); } catch (Throwable ignored) {}
             }
-            for (Setting s : m.settings) {
+            for (int j = 0, sn = m.settings.size(); j < sn; j++) {
+                Setting s = m.settings.get(j);
                 String key = "set." + m.name + "." + s.name;
                 if (s.type == Setting.Type.BOOL) {
                     String v = p.getProperty(key);
@@ -1552,9 +1975,9 @@ public class FuncorVisuals {
                 } else if (s.type == Setting.Type.CYCLE) {
                     String v = p.getProperty(key);
                     if (v != null && s.options != null) {
-                        for (int i = 0; i < s.options.length; i++) {
-                            if (s.options[i].equalsIgnoreCase(v)) {
-                                s.cycleIndex = i;
+                        for (int k = 0; k < s.options.length; k++) {
+                            if (s.options[k].equalsIgnoreCase(v)) {
+                                s.cycleIndex = k;
                                 break;
                             }
                         }
@@ -1568,9 +1991,14 @@ public class FuncorVisuals {
         if (CUSTOM_SKY.enabled) CUSTOM_SKY.onEnable();
     }
 
-    // ------------------------------------------------------------------
+    static float parseFloat(String s, float def) {
+        if (s == null) return def;
+        try { return Float.parseFloat(s); } catch (Throwable t) { return def; }
+    }
+
+    // ==================================================================
     // Сервер
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     static boolean serverChecked;
 
@@ -1592,14 +2020,26 @@ public class FuncorVisuals {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Рисование
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // ОПТ: кэш ScaledResolution
+    // ==================================================================
 
     static int sf = 1;
+    static int lastGuiScale = -1;
+    static int lastDispW = -1;
+    static int lastDispH = -1;
 
     static void updateScale() {
-        sf = Math.max(1, new ScaledResolution(mc).getScaleFactor());
+        int gs = mc.gameSettings.guiScale;
+        int dw = mc.displayWidth;
+        int dh = mc.displayHeight;
+        if (gs == lastGuiScale && dw == lastDispW && dh == lastDispH) return;
+        lastGuiScale = gs;
+        lastDispW = dw;
+        lastDispH = dh;
+        int s = new ScaledResolution(mc).getScaleFactor();
+        if (s < 1) s = 1;
+        sf = s;
     }
 
     static void rawBegin() {
@@ -1611,8 +2051,19 @@ public class FuncorVisuals {
         GlStateManager.popMatrix();
     }
 
+    // ==================================================================
+    // ОПТ: rrect / fan без аллокаций
+    // ==================================================================
+
     static void rrect(float x1, float y1, float x2, float y2, float r, int color) {
-        r = Math.min(r, Math.min(x2 - x1, y2 - y1) / 2f);
+        float minSide = Math.min(x2 - x1, y2 - y1);
+        r = Math.min(r, minSide / 2f);
+
+        if (r < 0.1f) {
+            solid(x1, y1, x2, y2, color);
+            return;
+        }
+
         fan(x1, y1, x2, y2, r, color);
         int fa = ((color >>> 24) & 255) * 2 / 5;
         if (fa > 0) {
@@ -1637,16 +2088,34 @@ public class FuncorVisuals {
         b.begin(GL11.GL_TRIANGLE_FAN, DefaultVertexFormats.POSITION);
         b.pos((x1 + x2) / 2f, (y1 + y2) / 2f, 0).endVertex();
 
-        int seg = 10;
-        float[][] corners = {
-                {x2 - r, y1 + r, -90f}, {x2 - r, y2 - r, 0f}, {x1 + r, y2 - r, 90f}, {x1 + r, y1 + r, 180f}
-        };
-        for (float[] k : corners) {
-            for (int i = 0; i <= seg; i++) {
-                double ang = Math.toRadians(k[2] + 90.0 * i / seg);
-                b.pos(k[0] + r * Math.cos(ang), k[1] + r * Math.sin(ang), 0).endVertex();
-            }
+        // ОПТ: без аллокации массива — 4 фиксированных угла
+        final int seg = 10;
+        float segStep = 90f / seg;
+        // corner 1: (x2-r, y1+r), -90..0
+        float cx1 = x2 - r, cy1 = y1 + r;
+        for (int i = 0; i <= seg; i++) {
+            double ang = Math.toRadians(-90.0 + segStep * i);
+            b.pos(cx1 + r * (float) Math.cos(ang), cy1 + r * (float) Math.sin(ang), 0).endVertex();
         }
+        // corner 2: (x2-r, y2-r), 0..90
+        float cx2 = x2 - r, cy2 = y2 - r;
+        for (int i = 0; i <= seg; i++) {
+            double ang = Math.toRadians(0.0 + segStep * i);
+            b.pos(cx2 + r * (float) Math.cos(ang), cy2 + r * (float) Math.sin(ang), 0).endVertex();
+        }
+        // corner 3: (x1+r, y2-r), 90..180
+        float cx3 = x1 + r, cy3 = y2 - r;
+        for (int i = 0; i <= seg; i++) {
+            double ang = Math.toRadians(90.0 + segStep * i);
+            b.pos(cx3 + r * (float) Math.cos(ang), cy3 + r * (float) Math.sin(ang), 0).endVertex();
+        }
+        // corner 4: (x1+r, y1+r), 180..270
+        float cx4 = x1 + r, cy4 = y1 + r;
+        for (int i = 0; i <= seg; i++) {
+            double ang = Math.toRadians(180.0 + segStep * i);
+            b.pos(cx4 + r * (float) Math.cos(ang), cy4 + r * (float) Math.sin(ang), 0).endVertex();
+        }
+
         b.pos(x2 - r, y1, 0).endVertex();
         ts.draw();
 
@@ -1694,9 +2163,9 @@ public class FuncorVisuals {
         return (al << 24) | (rr << 16) | (gg << 8) | bl;
     }
 
-    // ------------------------------------------------------------------
-    // Шрифт
-    // ------------------------------------------------------------------
+    // ==================================================================
+    // ОПТ: Шрифт с bounded LRU-кэшем
+    // ==================================================================
 
     static final Map<String, SmoothFont> FONTS = new HashMap<String, SmoothFont>();
     static boolean awtBroken;
@@ -1767,7 +2236,14 @@ public class FuncorVisuals {
         final java.awt.Font font;
         final int px;
         boolean ok = true;
-        final Map<String, Tex> cache = new HashMap<String, Tex>();
+
+        // ОПТ: bounded LRU кэш
+        final Map<String, Tex> cache = new LinkedHashMap<String, Tex>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Tex> eldest) {
+                return size() > FONT_CACHE_MAX;
+            }
+        };
 
         static class Tex {
             final ResourceLocation loc;
@@ -1877,9 +2353,9 @@ public class FuncorVisuals {
         }
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
     // ClickGUI
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     public static class ClickGui extends GuiScreen {
 
@@ -1932,7 +2408,8 @@ public class FuncorVisuals {
         List<Module> visible() {
             List<Module> list = new ArrayList<Module>();
             String q = query.trim().toLowerCase(Locale.ROOT);
-            for (Module m : MODULES) {
+            for (int i = 0, n = MODULES.size(); i < n; i++) {
+                Module m = MODULES.get(i);
                 if (!q.isEmpty()) {
                     if (m.name.toLowerCase(Locale.ROOT).contains(q)) list.add(m);
                 } else if (m.category == active) {
@@ -1949,7 +2426,8 @@ public class FuncorVisuals {
 
         float contentHeight(List<Module> rows) {
             float h = 0;
-            for (Module m : rows) {
+            for (int i = 0, n = rows.size(); i < n; i++) {
+                Module m = rows.get(i);
                 h += ROW * s;
                 if (isExpanded(m)) h += m.settings.size() * SET_ROW * s;
             }
@@ -2065,7 +2543,8 @@ public class FuncorVisuals {
             }
 
             float curY = listTop - scroll;
-            for (Module m : rows) {
+            for (int ri = 0, rn = rows.size(); ri < rn; ri++) {
+                Module m = rows.get(ri);
                 float ry = curY + 2 * s;
                 float rh = (ROW - 4) * s;
                 boolean hov = mx >= rowX && mx <= rowX + rowW && my >= ry && my <= ry + rh;
@@ -2105,7 +2584,8 @@ public class FuncorVisuals {
                 if (isExpanded(m)) {
                     float setX = rowX + 14 * s;
                     float setW = rowW - 14 * s;
-                    for (Setting st : m.settings) {
+                    for (int si = 0, sn = m.settings.size(); si < sn; si++) {
+                        Setting st = m.settings.get(si);
                         float sy1 = curY + 2 * s;
                         float shRow = (SET_ROW - 4) * s;
                         rrect(setX, sy1, setX + setW, sy1 + shRow, 5 * s, withAlpha(th.field, 0.72f));
@@ -2179,6 +2659,7 @@ public class FuncorVisuals {
             }
 
             rawEnd();
+            resetGlState();
         }
 
         private void updateSlider(Setting st, int mx) {
@@ -2240,7 +2721,8 @@ public class FuncorVisuals {
             if (my < listTop || my > listTop + listH) return;
 
             float curY = listTop - scroll;
-            for (Module m : rows) {
+            for (int ri = 0, rn = rows.size(); ri < rn; ri++) {
+                Module m = rows.get(ri);
                 float ry = curY + 2 * s;
                 float rh = (ROW - 4) * s;
 
@@ -2269,7 +2751,8 @@ public class FuncorVisuals {
                 if (isExpanded(m)) {
                     float setX = rowX + 14 * s;
                     float setW = rowW - 14 * s;
-                    for (Setting st : m.settings) {
+                    for (int si = 0, sn = m.settings.size(); si < sn; si++) {
+                        Setting st = m.settings.get(si);
                         float sy1 = curY + 2 * s;
                         float shRow = (SET_ROW - 4) * s;
                         if (mx >= setX && mx <= setX + setW && my >= sy1 && my <= sy1 + shRow) {
@@ -2338,9 +2821,9 @@ public class FuncorVisuals {
         }
     }
 
-    // ------------------------------------------------------------------
+    // ==================================================================
     // Главное меню
-    // ------------------------------------------------------------------
+    // ==================================================================
 
     static ResourceLocation nebulaLoc;
     static boolean nebulaTried;
@@ -2417,11 +2900,11 @@ public class FuncorVisuals {
         public void initGui() {
             buttonList.clear();
             int bx = width / 2 - 60;
-            int by = height / 2 + 5;
-            buttonList.add(new FlatButton(0, bx, by, 120, 20, "singleplayer"));
-            buttonList.add(new FlatButton(1, bx, by + 25, 120, 20, "multiplayer"));
-            buttonList.add(new FlatButton(2, bx, by + 50, 120, 20, "options"));
-            buttonList.add(new FlatButton(3, bx, by + 75, 120, 20, "exit"));
+            int by = height / 2 + 10;
+            buttonList.add(new FlatButton(0, bx, by, 120, 22, "singleplayer"));
+            buttonList.add(new FlatButton(1, bx, by + 27, 120, 22, "multiplayer"));
+            buttonList.add(new FlatButton(2, bx, by + 54, 120, 22, "options"));
+            buttonList.add(new FlatButton(3, bx, by + 81, 120, 22, "exit"));
         }
 
         @Override
@@ -2432,6 +2915,25 @@ public class FuncorVisuals {
                 case 2: mc.displayGuiScreen(new GuiOptions(this, mc.gameSettings)); break;
                 case 3: mc.shutdown(); break;
                 default: break;
+            }
+        }
+
+        @Override
+        protected void mouseClicked(int mx, int my, int btn) throws IOException {
+            super.mouseClicked(mx, my, btn);
+            if (btn != 0) return;
+            updateScale();
+            int mxR = mx * sf, myR = my * sf;
+            int W = mc.displayWidth, H = mc.displayHeight;
+            float dotGap = 16 * sf;
+            float startX = W / 2f - (THEMES.length - 1) * dotGap / 2f;
+            int cy = H - Math.round(22 * sf);
+            for (int i = 0; i < THEMES.length; i++) {
+                float dx = startX + i * dotGap;
+                if (Math.abs(mxR - dx) <= 8 * sf && Math.abs(myR - cy) <= 10 * sf) {
+                    setTheme(i);
+                    return;
+                }
             }
         }
 
@@ -2452,6 +2954,9 @@ public class FuncorVisuals {
             } else {
                 drawGradientRect(0, 0, W, H, 0xFF040509, 0xFF1A1C26);
             }
+
+            drawGradientRect(0, 0, W, Math.round(H * 0.35f), 0xAA05060C, 0x0005060C);
+            drawGradientRect(0, Math.round(H * 0.65f), W, H, 0x0005060C, 0xAA05060C);
 
             Random r = new Random(1337);
             long now = System.currentTimeMillis();
@@ -2476,8 +2981,38 @@ public class FuncorVisuals {
                 Gui.drawRect(sx, sy, sx + star, sy + star, col);
             }
 
-            rtextC(Math.round(22f * sf), 1, "FuncorVisuals", W / 2, Math.round(H / 2f - 44f * sf), 0xFFFFFFFF);
-            rtextC(Math.round(7.5f * sf), 0, "client for 1.12.2", W / 2, Math.round(H / 2f - 26f * sf), 0xFF9096AD);
+            int titleY = Math.round(H / 2f - 70f * sf);
+            rrect(W / 2f - 130 * sf, titleY - 16 * sf, W / 2f + 130 * sf, titleY + 22 * sf,
+                    12 * sf, 0xB80A0C14);
+
+            int titlePx = Math.round(24f * sf);
+            String title = "FuncorVisuals";
+            rtextC(titlePx, 1, title, W / 2 + Math.round(2 * sf), titleY + Math.round(2 * sf), 0xFF000000);
+            rtextC(titlePx, 1, title, W / 2, titleY, 0xFFFFFFFF);
+
+            int subPx = Math.round(8.5f * sf);
+            rtextC(subPx, 0, "client for 1.12.2", W / 2 + Math.round(sf), titleY + Math.round(18 * sf), 0xFF000000);
+            rtextC(subPx, 0, "client for 1.12.2", W / 2, titleY + Math.round(17 * sf), 0xFFD5DBEE);
+
+            float lw = 140f * sf * (0.8f + 0.2f * (float) Math.sin(now / 700.0));
+            rrect(W / 2f - lw / 2f, titleY + 27 * sf, W / 2f + lw / 2f, titleY + 29.2f * sf,
+                    1.1f * sf, acc);
+
+            float dotGap = 16 * sf;
+            float startX = W / 2f - (THEMES.length - 1) * dotGap / 2f;
+            int cy = H - Math.round(22 * sf);
+            int mxR = mx * sf, myR = my * sf;
+            for (int i = 0; i < THEMES.length; i++) {
+                Theme t = THEMES[i];
+                float dx = startX + i * dotGap;
+                boolean sel = i == themeIndex;
+                boolean hov = Math.abs(mxR - dx) <= 8 * sf && Math.abs(myR - cy) <= 10 * sf;
+                if (sel || hov) {
+                    rrect(dx - 7 * sf, cy - 7 * sf, dx + 7 * sf, cy + 7 * sf, 7 * sf, 0xFFFFFFFF);
+                }
+                rrect(dx - 5 * sf, cy - 5 * sf, dx + 5 * sf, cy + 5 * sf, 5 * sf, t.accent);
+            }
+
             rawEnd();
 
             super.drawScreen(mx, my, pt);
@@ -2493,12 +3028,14 @@ public class FuncorVisuals {
                 Gui.drawRect(0, 0, W, H, (((int) (255 * a)) << 24) | 0x050609);
                 rtextC(Math.round(30f * sf), 1, "FuncorVisuals", W / 2, H / 2 - Math.round(6f * sf),
                         (((int) (255 * ta)) << 24) | 0xFFFFFF);
-                float lw = 170f * sf * Math.min(1f, p / 0.5f);
+                float lw2 = 170f * sf * Math.min(1f, p / 0.5f);
                 int la = (int) (255 * ta);
-                rrect(W / 2f - lw / 2f, H / 2f + 20f * sf, W / 2f + lw / 2f, H / 2f + 22.5f * sf, sf,
+                rrect(W / 2f - lw2 / 2f, H / 2f + 20f * sf, W / 2f + lw2 / 2f, H / 2f + 22.5f * sf, sf,
                         withAlpha(th.accent, la / 255f));
                 rawEnd();
             }
+
+            resetGlState();
         }
 
         @Override
@@ -2519,16 +3056,24 @@ public class FuncorVisuals {
             hovered = mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
 
             float x1 = x * sf, y1 = y * sf, x2 = (x + width) * sf, y2 = (y + height) * sf;
-            float thh = Math.max(1.5f, sf * 0.5f);
-            int border = hovered ? accent() : 0xFF8A8F9C;
+            float thh = Math.max(1.5f, sf * 0.6f);
+            Theme th = theme();
+            int acc = th.accent;
 
-            rawBegin();
-            rrect(x1, y1, x2, y2, 4 * sf, border);
-            rrect(x1 + thh, y1 + thh, x2 - thh, y2 - thh, 4 * sf - thh,
-                    hovered ? withAlpha(theme().rowOn, 0.9f) : withAlpha(theme().bg, 0.9f));
-            rtextC(Math.round(8.5f * sf), 0, displayString,
-                    Math.round((x1 + x2) / 2f), Math.round((y1 + y2) / 2f), border);
-            rawEnd();
+            rrect(x1 + 1 * sf, y1 + 2 * sf, x2 + 1 * sf, y2 + 2 * sf, 6 * sf, 0x80000000);
+
+            rrect(x1, y1, x2, y2, 6 * sf, hovered ? acc : th.sep);
+            rrect(x1 + thh, y1 + thh, x2 - thh, y2 - thh, Math.max(1f, 6 * sf - thh),
+                    hovered ? withAlpha(th.rowOn, 1f) : withAlpha(th.bg, 0.95f));
+
+            int txtCol = hovered ? 0xFFFFFFFF : 0xFFDDE3F5;
+            int cx = Math.round((x1 + x2) / 2f);
+            int cy = Math.round((y1 + y2) / 2f);
+            int px = Math.round(9f * sf);
+            rtextC(px, 0, displayString, cx + Math.round(sf), cy + Math.round(sf), 0xFF000000);
+            rtextC(px, 0, displayString, cx, cy, txtCol);
+
+            resetGlState();
         }
     }
 }
