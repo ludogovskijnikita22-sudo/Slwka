@@ -16,18 +16,16 @@ import org.lwjgl.opengl.GL11;
 @Mod.EventBusSubscriber(modid = FuncorVisuals.MODID)
 public final class TargetEsp {
 
+    private static final Minecraft mc = Minecraft.getMinecraft();
+
     /** Можно выключать извне: TargetEsp.enabled = false; */
     public static boolean enabled = true;
 
     /** Текущая цель — читает Hud.java для Target HUD. */
     public static EntityLivingBase currentTarget;
 
-    /** Радиус поиска цели в блоках. */
     private static final double RANGE = 30.0;
-
-    /** Длина «уголка» в блоках (обрезается до 35% от размера бокса). */
     private static final double CORNER_LEN = 0.16;
-
     private static final float LINE_WIDTH = 2.0f;
 
     private TargetEsp() {}
@@ -39,13 +37,12 @@ public final class TargetEsp {
             return;
         }
 
-        Minecraft mc = Minecraft.getMinecraft();
         if (mc.player == null || mc.world == null) {
             currentTarget = null;
             return;
         }
 
-        EntityLivingBase target = findNearest(mc);
+        EntityLivingBase target = findNearest();
         currentTarget = target;
         if (target == null) return;
 
@@ -110,7 +107,7 @@ public final class TargetEsp {
         GlStateManager.popMatrix();
     }
 
-    private static EntityLivingBase findNearest(Minecraft mc) {
+    private static EntityLivingBase findNearest() {
         EntityLivingBase best = null;
         double bestSq = RANGE * RANGE;
         Entity view = mc.getRenderViewEntity();
