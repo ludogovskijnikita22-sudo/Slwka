@@ -54,10 +54,6 @@ public class FuncorVisuals {
     static final String SERVER_NAME = "FunCore";
     static final String SERVER_IP = "f1.rustix.me:30487";
 
-    // ------------------------------------------------------------------
-    // Модули — остался только Auto Sprint
-    // ------------------------------------------------------------------
-
     public enum Category {
         COMBAT("Combat"), MOVEMENT("Movement"), VISUALS("Visuals"),
         PLAYER("Player"), MISC("Misc");
@@ -106,16 +102,29 @@ public class FuncorVisuals {
         }
     });
 
-    static final KeyBinding GUI_KEY = new KeyBinding("Open menu", Keyboard.KEY_RSHIFT, "FuncorVisuals");
+    static final Module TARGET_ESP = add(new Module("Target ESP", Category.VISUALS) {
+        @Override void onEnable() {
+            TargetEsp.enabled = true;
+        }
 
-    // ------------------------------------------------------------------
-    // События
-    // ------------------------------------------------------------------
+        @Override void onDisable() {
+            TargetEsp.enabled = false;
+        }
+    });
+
+    static {
+        // Включён по умолчанию (и в GUI, и в рендере)
+        TARGET_ESP.enabled = true;
+        TargetEsp.enabled = true;
+    }
+
+    static final KeyBinding GUI_KEY = new KeyBinding("Open menu", Keyboard.KEY_RSHIFT, "FuncorVisuals");
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent e) {
         ClientRegistry.registerKeyBinding(GUI_KEY);
         MinecraftForge.EVENT_BUS.register(this);
+        TargetEsp.enabled = TARGET_ESP.enabled;
     }
 
     @SubscribeEvent
@@ -449,12 +458,11 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // ClickGUI в стиле RiseVisuals (палитра под меню)
+    // ClickGUI в стиле RiseVisuals
     // ------------------------------------------------------------------
 
     public static class ClickGui extends GuiScreen {
 
-        // ---- палитра под небулу/меню ----
         static final int C_BG        = 0xF50A0B12;
         static final int C_FIELD     = 0xFF0F1119;
         static final int C_SEP       = 0xFF22263A;
@@ -467,7 +475,6 @@ public class FuncorVisuals {
         static final int C_KNOB_OFF  = 0xFF6E7488;
         static final int C_KNOB_ON   = 0xFFFFFFFF;
 
-        // ---- размеры в du (design units) ----
         static final float PAD_TOP = 10, TAB_H = 30, GAP_TAB = 8;
         static final float SEARCH_H = 26, GAP_SEARCH = 10, ROW = 26, PAD_BOTTOM = 10;
         static final int ROWS_MAX = 5;
@@ -481,7 +488,6 @@ public class FuncorVisuals {
         float s, px, py, pw, ph;
         int uiPx, tabPx;
 
-        // ---- геометрия ----
         void layout() {
             float W = mc.displayWidth, H = mc.displayHeight;
             s = Math.min(W / 720f, H / 480f);
@@ -539,10 +545,8 @@ public class FuncorVisuals {
 
             rawBegin();
 
-            // Панель
             rrect(px, py, px + pw, py + ph, 10 * s, C_BG);
 
-            // Вкладки
             Category[] cats = Category.values();
             float slot = (pw - padX * 2) / cats.length;
             float tTop = tabTop(), tBot = tabBottom();
@@ -567,7 +571,6 @@ public class FuncorVisuals {
             }
             solid(px + padX, tBot, px + pw - padX, tBot + Math.max(1f, s * 0.5f), C_SEP);
 
-            // Поиск
             float sy = searchTop();
             float sh = SEARCH_H * s;
             float sx1 = px + padX, sx2 = px + pw - padX;
@@ -589,7 +592,6 @@ public class FuncorVisuals {
                 solid(cx, tcy - 6 * s, cx + Math.max(1f, s * 0.8f), tcy + 6 * s, C_ACCENT);
             }
 
-            // Строки
             float listY = listTop();
             float rowX = px + padX;
             float rowW = pw - padX * 2;
@@ -613,7 +615,6 @@ public class FuncorVisuals {
                 int txtCol = lerpColor(C_TXT_DIM, C_TXT, ep);
                 rtext(uiPx, 0, m.name, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), txtCol);
 
-                // Переключатель-пилюля
                 float tw = 26 * s, th = 14 * s;
                 float ttx = rowX + rowW - 12 * s - tw;
                 float tty = ry + (rh - th) / 2f;
@@ -640,7 +641,6 @@ public class FuncorVisuals {
             int my = myGui * sf;
             float padX = padX();
 
-            // Вкладки
             Category[] cats = Category.values();
             float slot = (pw - padX * 2) / cats.length;
             float tTop = tabTop(), tBot = tabBottom();
@@ -653,7 +653,6 @@ public class FuncorVisuals {
                 }
             }
 
-            // Строки
             List<Module> rows = visible();
             float listY = listTop();
             float rowX = px + padX;
@@ -686,7 +685,7 @@ public class FuncorVisuals {
     }
 
     // ------------------------------------------------------------------
-    // Главное меню (без изменений)
+    // Главное меню
     // ------------------------------------------------------------------
 
     static ResourceLocation nebulaLoc;
