@@ -533,7 +533,6 @@ public class FuncorVisuals {
                 chatMsg(m.name + " -> " + Keyboard.getKeyName(key));
                 return;
             }
-            // Шорткат: .bind <module> <key>
             if (parts.length >= 3) {
                 String keyStr = parts[parts.length - 1];
                 StringBuilder modName = new StringBuilder();
@@ -984,10 +983,22 @@ public class FuncorVisuals {
             double iz = living.lastTickPosZ + (living.posZ - living.lastTickPosZ) * pt;
 
             double headY = iy + living.height + 0.35;
-            Vec3d targetEyes = new Vec3d(ix, iy + living.getEyeHeight(), iz);
 
-            RayTraceResult hit = mc.world.rayTraceBlocks(eyes, targetEyes, false, true, false);
-            if (hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK) continue;
+            // Проверяем видимость по глазам и по макушке (для низких мобов)
+            double eyeH = Math.max(0.1, living.getEyeHeight());
+            double topH = Math.max(living.height * 0.85, eyeH + 0.1);
+
+            Vec3d targetEyes = new Vec3d(ix, iy + eyeH, iz);
+            Vec3d targetTop = new Vec3d(ix, iy + topH, iz);
+
+            RayTraceResult hitEyes = mc.world.rayTraceBlocks(eyes, targetEyes, false, true, false);
+            RayTraceResult hitTop = mc.world.rayTraceBlocks(eyes, targetTop, false, true, false);
+
+            boolean blockedEyes = hitEyes != null && hitEyes.typeOfHit == RayTraceResult.Type.BLOCK;
+            boolean blockedTop = hitTop != null && hitTop.typeOfHit == RayTraceResult.Type.BLOCK;
+
+            // Если и глаза, и макушка перекрыты блоком — не рисуем (за стеной)
+            if (blockedEyes && blockedTop) continue;
 
             boolean ok = GLU.gluProject((float) ix, (float) headY, (float) iz,
                     model, proj, viewport, win);
@@ -1027,6 +1038,9 @@ public class FuncorVisuals {
             float sy = sc[1];
 
             String name = living.getName();
+            if (name == null || name.isEmpty()) {
+                name = living.getClass().getSimpleName();
+            }
             if (living instanceof EntityPlayer) {
                 double dist = viewEntity.getDistance(living);
                 name = name + " " + String.format(Locale.US, "%.0fm", dist);
