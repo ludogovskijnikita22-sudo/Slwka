@@ -24,6 +24,9 @@ import net.minecraft.util.ChatAllowedCharacters;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraftforge.client.event.ClientChatEvent;
 import net.minecraftforge.client.event.EntityViewRenderEvent;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
@@ -150,6 +153,14 @@ public class FuncorVisuals {
         return null;
     }
 
+    static Module findModuleLoose(String name) {
+        String n = name.replace(" ", "").toLowerCase(Locale.ROOT);
+        for (Module m : MODULES) {
+            if (m.name.replace(" ", "").toLowerCase(Locale.ROOT).equals(n)) return m;
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------
     // Категории / Настройки / Модули
     // ------------------------------------------------------------------
@@ -213,6 +224,7 @@ public class FuncorVisuals {
         final Category category;
         final List<Setting> settings = new ArrayList<Setting>();
         boolean enabled;
+        int bindKey = Keyboard.KEY_NONE;
 
         Module(String name, Category category) {
             this.name = name;
@@ -374,8 +386,22 @@ public class FuncorVisuals {
 
     @SubscribeEvent
     public void onKey(InputEvent.KeyInputEvent e) {
+        if (!Keyboard.getEventKeyState()) return;
+
         if (GUI_KEY.isPressed() && mc.currentScreen == null) {
             mc.displayGuiScreen(new ClickGui());
+            return;
+        }
+
+        if (mc.currentScreen == null && mc.player != null) {
+            int key = Keyboard.getEventKey();
+            if (key != Keyboard.KEY_NONE) {
+                for (Module m : MODULES) {
+                    if (m.bindKey == key) {
+                        m.toggle();
+                    }
+                }
+            }
         }
     }
 
@@ -386,6 +412,218 @@ public class FuncorVisuals {
         for (Module m : MODULES) {
             if (m.enabled) m.onTick();
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Чат-команды: .bind / .kfg
+    // ------------------------------------------------------------------
+
+    @SubscribeEvent
+    public void onChat(ClientChatEvent e) {
+        String msg = e.getMessage();
+        if (msg == null) return;
+        String trimmed = msg.trim();
+        if (trimmed.startsWith(".bind") || trimmed.startsWith(".kfg")) {
+            e.setCanceled(true);
+            handleCommand(trimmed);
+        }
+    }
+
+    static void chatMsg(String s) {
+        if (mc.player != null) {
+            mc.player.sendMessage(new TextComponentString(
+                    TextFormatting.LIGHT_PURPLE + "[FV] " + TextFormatting.RESET + s));
+        }
+    }
+
+    static int parseKey(String s) {
+        if (s == null || s.isEmpty()) return Keyboard.KEY_NONE;
+        String up = s.toUpperCase(Locale.ROOT);
+        if (up.equals("RSHIFT")) return Keyboard.KEY_RSHIFT;
+        if (up.equals("LSHIFT")) return Keyboard.KEY_LSHIFT;
+        if (up.equals("RCTRL")) return Keyboard.KEY_RCONTROL;
+        if (up.equals("LCTRL")) return Keyboard.KEY_LCONTROL;
+        if (up.equals("ESC")) return Keyboard.KEY_ESCAPE;
+        if (up.equals("SPACE")) return Keyboard.KEY_SPACE;
+        if (up.equals("TAB")) return Keyboard.KEY_TAB;
+        if (up.equals("ENTER")) return Keyboard.KEY_RETURN;
+        if (up.equals("BACK")) return Keyboard.KEY_BACK;
+        if (up.equals("UP")) return Keyboard.KEY_UP;
+        if (up.equals("DOWN")) return Keyboard.KEY_DOWN;
+        if (up.equals("LEFT")) return Keyboard.KEY_LEFT;
+        if (up.equals("RIGHT")) return Keyboard.KEY_RIGHT;
+        int idx = Keyboard.getKeyIndex(up);
+        if (idx != Keyboard.KEY_NONE) return idx;
+        return Keyboard.KEY_NONE;
+    }
+
+    static void handleCommand(String raw) {
+        String[] parts = raw.split("\\s+");
+        if (parts.length == 0) return;
+
+        if (parts[0].equalsIgnoreCase(".bind")) {
+            if (parts.length < 2) {
+                chatMsg(".bind add <модуль> <клавиша> | .bind del <модуль> | .bind list | .bind clear");
+                return;
+            }
+            String sub = parts[1].toLowerCase(Locale.ROOT);
+            if (sub.equals("list")) {
+                StringBuilder sb = new StringBuilder("Бинды: ");
+                boolean any = false;
+                for (Module m : MODULES) {
+                    if (m.bindKey != Keyboard.KEY_NONE) {
+                        if (any) sb.append(", ");
+                        sb.append(m.name).append(" -> ").append(Keyboard.getKeyName(m.bindKey));
+                        any = true;
+                    }
+                }
+                if (!any) sb.append("нет");
+                chatMsg(sb.toString());
+                return;
+            }
+            if (sub.equals("clear")) {
+                for (Module m : MODULES) m.bindKey = Keyboard.KEY_NONE;
+                saveConfig();
+                chatMsg("Все бинды очищены.");
+                return;
+            }
+            if (sub.equals("del") || sub.equals("remove")) {
+                if (parts.length < 3) {
+                    chatMsg("Использование: .bind del <модуль>");
+                    return;
+                }
+                StringBuilder modName = new StringBuilder();
+                for (int i = 2; i < parts.length; i++) {
+                    if (i > 2) modName.append(' ');
+                    modName.append(parts[i]);
+                }
+                Module m = findModuleLoose(modName.toString());
+                if (m == null) {
+                    chatMsg("Модуль не найден: " + modName);
+                    return;
+                }
+                m.bindKey = Keyboard.KEY_NONE;
+                saveConfig();
+                chatMsg("Бинд снят с " + m.name);
+                return;
+            }
+            if (sub.equals("add") || sub.equals("set")) {
+                if (parts.length < 4) {
+                    chatMsg("Использование: .bind add <модуль> <клавиша>");
+                    return;
+                }
+                String keyStr = parts[parts.length - 1];
+                StringBuilder modName = new StringBuilder();
+                for (int i = 2; i < parts.length - 1; i++) {
+                    if (i > 2) modName.append(' ');
+                    modName.append(parts[i]);
+                }
+                Module m = findModuleLoose(modName.toString());
+                if (m == null) {
+                    chatMsg("Модуль не найден: " + modName);
+                    return;
+                }
+                int key = parseKey(keyStr);
+                if (key == Keyboard.KEY_NONE) {
+                    chatMsg("Клавиша не найдена: " + keyStr);
+                    return;
+                }
+                m.bindKey = key;
+                saveConfig();
+                chatMsg(m.name + " -> " + Keyboard.getKeyName(key));
+                return;
+            }
+            // Шорткат: .bind <module> <key>
+            if (parts.length >= 3) {
+                String keyStr = parts[parts.length - 1];
+                StringBuilder modName = new StringBuilder();
+                for (int i = 1; i < parts.length - 1; i++) {
+                    if (i > 1) modName.append(' ');
+                    modName.append(parts[i]);
+                }
+                Module m = findModuleLoose(modName.toString());
+                if (m != null) {
+                    int key = parseKey(keyStr);
+                    if (key != Keyboard.KEY_NONE) {
+                        m.bindKey = key;
+                        saveConfig();
+                        chatMsg(m.name + " -> " + Keyboard.getKeyName(key));
+                        return;
+                    }
+                }
+            }
+            chatMsg("Неизвестная подкоманда .bind");
+            return;
+        }
+
+        if (parts[0].equalsIgnoreCase(".kfg")) {
+            if (parts.length < 2) {
+                chatMsg(".kfg save <имя> | .kfg load <имя> | .kfg del <имя> | .kfg list");
+                return;
+            }
+            String sub = parts[1].toLowerCase(Locale.ROOT);
+            File dir = getSlotsDir();
+
+            if (sub.equals("list")) {
+                File[] files = dir.listFiles();
+                StringBuilder sb = new StringBuilder("Слоты: ");
+                boolean any = false;
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && f.getName().endsWith(".properties")) {
+                            if (any) sb.append(", ");
+                            sb.append(f.getName().substring(0, f.getName().length() - ".properties".length()));
+                            any = true;
+                        }
+                    }
+                }
+                if (!any) sb.append("нет");
+                chatMsg(sb.toString());
+                return;
+            }
+
+            String slot = parts.length >= 3 ? parts[2] : "1";
+            String safe = sanitizeSlot(slot);
+            File file = new File(dir, safe + ".properties");
+
+            if (sub.equals("save")) {
+                saveToFile(file);
+                chatMsg("Сохранено в слот: " + safe);
+                return;
+            }
+            if (sub.equals("load")) {
+                if (!file.exists()) {
+                    chatMsg("Слот не найден: " + safe);
+                    return;
+                }
+                loadFromFile(file, true);
+                chatMsg("Загружен слот: " + safe);
+                return;
+            }
+            if (sub.equals("del") || sub.equals("delete")) {
+                if (file.exists() && file.delete()) {
+                    chatMsg("Слот удалён: " + safe);
+                } else {
+                    chatMsg("Не удалось удалить слот: " + safe);
+                }
+                return;
+            }
+            chatMsg("Неизвестная подкоманда .kfg");
+        }
+    }
+
+    static String sanitizeSlot(String s) {
+        String out = s.replaceAll("[^a-zA-Z0-9_\\-]", "_");
+        if (out.isEmpty()) out = "1";
+        return out;
+    }
+
+    static File getSlotsDir() {
+        File base = Loader.instance().getConfigDir();
+        if (base == null) base = new File("config");
+        File dir = new File(base, "funcorvisuals_cfgs");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
     }
 
     // ------------------------------------------------------------------
@@ -460,6 +698,8 @@ public class FuncorVisuals {
         }
     }
 
+    static double skyViewerX, skyViewerY, skyViewerZ;
+
     private void renderCustomSky(float pt) {
         int style = CUSTOM_SKY.getCycle("Style", 0);
         boolean showStars = CUSTOM_SKY.getBool("Stars", true);
@@ -480,7 +720,10 @@ public class FuncorVisuals {
         float accG = ((th.accent >> 8) & 255) / 255f;
         float accB = (th.accent & 255) / 255f;
 
-        GlStateManager.pushMatrix();
+        skyViewerX = mc.getRenderManager().viewerPosX;
+        skyViewerY = mc.getRenderManager().viewerPosY;
+        skyViewerZ = mc.getRenderManager().viewerPosZ;
+
         GlStateManager.pushAttrib();
 
         GlStateManager.disableTexture2D();
@@ -491,66 +734,33 @@ public class FuncorVisuals {
         GlStateManager.depthMask(false);
         GL11.glEnable(GL11.GL_DEPTH_TEST);
         GL11.glDepthFunc(GL11.GL_LEQUAL);
+
         GL11.glDepthRange(1.0, 1.0);
 
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
+
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPushMatrix();
         GL11.glLoadIdentity();
 
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
+
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buf.pos(-1, -1, 0).color(botR, botG, botB, 1f).endVertex();
-        buf.pos(1, -1, 0).color(botR, botG, botB, 1f).endVertex();
-        buf.pos(1, 1, 0).color(topR, topG, topB, 1f).endVertex();
-        buf.pos(-1, 1, 0).color(topR, topG, topB, 1f).endVertex();
+        buf.pos(-1f, -1f, 0f).color(botR, botG, botB, 1f).endVertex();
+        buf.pos(1f, -1f, 0f).color(botR, botG, botB, 1f).endVertex();
+        buf.pos(1f, 1f, 0f).color(topR, topG, topB, 1f).endVertex();
+        buf.pos(-1f, 1f, 0f).color(topR, topG, topB, 1f).endVertex();
         ts.draw();
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buf.pos(-1, -0.35f, 0).color(midR, midG, midB, 0f).endVertex();
-        buf.pos(1, -0.35f, 0).color(midR, midG, midB, 0f).endVertex();
-        buf.pos(1, 0.25f, 0).color(midR, midG, midB, 0.55f).endVertex();
-        buf.pos(-1, 0.25f, 0).color(midR, midG, midB, 0.55f).endVertex();
+        buf.pos(-1f, -0.25f, 0f).color(midR, midG, midB, 0f).endVertex();
+        buf.pos(1f, -0.25f, 0f).color(midR, midG, midB, 0f).endVertex();
+        buf.pos(1f, 0.35f, 0f).color(midR, midG, midB, 0.5f).endVertex();
+        buf.pos(-1f, 0.35f, 0f).color(midR, midG, midB, 0.5f).endVertex();
         ts.draw();
-
-        GL11.glMatrixMode(GL11.GL_PROJECTION);
-        GL11.glLoadIdentity();
-        float aspect = (float) mc.displayWidth / Math.max(1, mc.displayHeight);
-        float fov = 75f;
-        float topTan = (float) Math.tan(Math.toRadians(fov / 2.0));
-        float right = topTan * aspect;
-        GL11.glFrustum(-right, right, -topTan, topTan, 0.1, 500.0);
-
-        GL11.glMatrixMode(GL11.GL_MODELVIEW);
-        GL11.glLoadIdentity();
-
-        Entity cam = mc.getRenderViewEntity() != null ? mc.getRenderViewEntity() : mc.player;
-        float pitch = cam.prevRotationPitch + (cam.rotationPitch - cam.prevRotationPitch) * pt;
-        float yaw = cam.prevRotationYaw + (cam.rotationYaw - cam.prevRotationYaw) * pt;
-        GlStateManager.rotate(pitch, 1f, 0f, 0f);
-        GlStateManager.rotate(yaw + 180f, 0f, 1f, 0f);
-
-        long worldTime = mc.world.getWorldTime();
-        float celestial = (worldTime % 24000L) / 24000f * 360f;
-        GlStateManager.rotate(celestial, 0f, 0f, 1f);
-
-        if (showStars) {
-            float density = style == 2 ? 1.0f : (style == 0 ? 0.75f : 0.45f);
-            drawStars(accR, accG, accB, density);
-        }
-
-        if (showSunMoon) {
-            drawCelestial(accR, accG, accB);
-        }
-
-        if (showAurora && style == 0) {
-            drawAurora(accR, accG, accB, worldTime);
-        } else if (showAurora && style == 1) {
-            drawHorizonGlow(midR, midG, midB, accR, accG, accB);
-        }
 
         GL11.glMatrixMode(GL11.GL_PROJECTION);
         GL11.glPopMatrix();
@@ -558,6 +768,27 @@ public class FuncorVisuals {
         GL11.glPopMatrix();
 
         GL11.glDepthRange(0.0, 1.0);
+
+        long worldTime = mc.world.getWorldTime();
+        double celestialRad = Math.toRadians((worldTime % 24000L) / 24000.0 * 360.0);
+        double R = 200.0;
+
+        if (showStars) {
+            float density = style == 2 ? 1.0f : (style == 0 ? 0.75f : 0.45f);
+            drawStarsWorld(accR, accG, accB, density, celestialRad, R);
+        }
+        if (showSunMoon) {
+            drawCelestialWorld(accR, accG, accB, celestialRad, R);
+        }
+        if (showAurora) {
+            if (style == 0) {
+                drawHorizonGlowWorld(accR, accG, accB, R, 28f, true);
+            } else if (style == 1) {
+                drawHorizonGlowWorld(accR, accG, accB, R, 18f, false);
+            }
+        }
+
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
         GlStateManager.depthMask(true);
         GlStateManager.disableBlend();
         GlStateManager.enableCull();
@@ -566,13 +797,15 @@ public class FuncorVisuals {
         GlStateManager.color(1f, 1f, 1f, 1f);
 
         GlStateManager.popAttrib();
-        GlStateManager.popMatrix();
     }
 
-    private void drawStars(float accR, float accG, float accB, float density) {
+    private void drawStarsWorld(float accR, float accG, float accB, float density,
+                                double celestialRad, double R) {
         Random rnd = new Random(1337);
         int count = (int) (140 * density);
         long time = System.currentTimeMillis();
+        double cos = Math.cos(celestialRad);
+        double sin = Math.sin(celestialRad);
 
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
@@ -581,126 +814,145 @@ public class FuncorVisuals {
         for (int i = 0; i < count; i++) {
             double theta = rnd.nextDouble() * Math.PI * 2.0;
             double phi = Math.acos(2.0 * rnd.nextDouble() - 1.0);
-            double rad = 90.0;
+            double dx = Math.sin(phi) * Math.cos(theta);
+            double dy = Math.cos(phi);
+            double dz = Math.sin(phi) * Math.sin(theta);
 
-            double x = rad * Math.sin(phi) * Math.cos(theta);
-            double y = rad * Math.cos(phi);
-            double z = rad * Math.sin(phi) * Math.sin(theta);
+            double dx2 = dx * cos - dy * sin;
+            double dy2 = dx * sin + dy * cos;
+            double dz2 = dz;
 
-            if (y < -25) continue;
+            if (dy2 < -0.25) continue;
+
+            double cx = skyViewerX + dx2 * R;
+            double cy = skyViewerY + dy2 * R;
+            double cz = skyViewerZ + dz2 * R;
 
             float tw = 0.55f + 0.45f * (float) Math.sin(time / 500.0 + i * 1.7);
-            float size = 0.25f + rnd.nextFloat() * 0.45f;
+            float size = 0.55f + rnd.nextFloat() * 0.9f;
             boolean tinted = (i % 4 == 0);
             float r = tinted ? accR : 1f;
             float g = tinted ? accG : 1f;
             float b = tinted ? accB : 1f;
             float a = 0.35f + 0.65f * tw;
 
-            buf.pos(x - size, y - size, z).color(r, g, b, a).endVertex();
-            buf.pos(x + size, y - size, z).color(r, g, b, a).endVertex();
-            buf.pos(x + size, y + size, z).color(r, g, b, a).endVertex();
-            buf.pos(x - size, y + size, z).color(r, g, b, a).endVertex();
+            addBillboard(buf, cx, cy, cz, size, r, g, b, a);
         }
         ts.draw();
     }
 
-    private void drawCelestial(float accR, float accG, float accB) {
+    private void drawCelestialWorld(float accR, float accG, float accB,
+                                    double celestialRad, double R) {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
 
-        float sx = 85f, sy = 0f, sz = 0f;
-        float sunSize = 7f;
+        double sdx = Math.cos(celestialRad);
+        double sdy = Math.sin(celestialRad);
+        double sx = skyViewerX + sdx * R;
+        double sy = skyViewerY + sdy * R;
+        double sz = skyViewerZ;
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buf.pos(sx - sunSize, sy - sunSize, sz).color(1f, 0.96f, 0.85f, 1f).endVertex();
-        buf.pos(sx + sunSize, sy - sunSize, sz).color(1f, 0.96f, 0.85f, 1f).endVertex();
-        buf.pos(sx + sunSize, sy + sunSize, sz).color(1f, 0.96f, 0.85f, 1f).endVertex();
-        buf.pos(sx - sunSize, sy + sunSize, sz).color(1f, 0.96f, 0.85f, 1f).endVertex();
+        addBillboard(buf, sx, sy, sz, 8.0f, 1f, 0.96f, 0.85f, 1f);
         ts.draw();
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        float glow = sunSize * 2.2f;
-        buf.pos(sx - glow, sy - glow, sz).color(accR, accG, accB, 0f).endVertex();
-        buf.pos(sx + glow, sy - glow, sz).color(accR, accG, accB, 0f).endVertex();
-        buf.pos(sx + glow, sy + glow, sz).color(accR, accG, accB, 0.18f).endVertex();
-        buf.pos(sx - glow, sy + glow, sz).color(accR, accG, accB, 0.18f).endVertex();
+        addBillboard(buf, sx, sy, sz, 18.0f, accR, accG, accB, 0.18f);
         ts.draw();
 
-        float mx = -85f;
-        float moonSize = 5.5f;
+        double mx = skyViewerX - sdx * R;
+        double my = skyViewerY - sdy * R;
+        double mz = skyViewerZ;
+
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        buf.pos(mx - moonSize, -moonSize, 0).color(0.92f, 0.95f, 1f, 0.95f).endVertex();
-        buf.pos(mx + moonSize, -moonSize, 0).color(0.92f, 0.95f, 1f, 0.95f).endVertex();
-        buf.pos(mx + moonSize, moonSize, 0).color(0.92f, 0.95f, 1f, 0.95f).endVertex();
-        buf.pos(mx - moonSize, moonSize, 0).color(0.92f, 0.95f, 1f, 0.95f).endVertex();
+        addBillboard(buf, mx, my, mz, 6.0f, 0.92f, 0.95f, 1f, 0.95f);
         ts.draw();
 
         buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION_COLOR);
-        float mg = moonSize * 2.0f;
-        buf.pos(mx - mg, -mg, 0).color(accR, accG, accB, 0.16f).endVertex();
-        buf.pos(mx + mg, -mg, 0).color(accR, accG, accB, 0.16f).endVertex();
-        buf.pos(mx + mg, mg, 0).color(accR, accG, accB, 0f).endVertex();
-        buf.pos(mx - mg, mg, 0).color(accR, accG, accB, 0f).endVertex();
+        addBillboard(buf, mx, my, mz, 14.0f, accR, accG, accB, 0.16f);
         ts.draw();
     }
 
-    private void drawAurora(float accR, float accG, float accB, long worldTime) {
+    private void drawHorizonGlowWorld(float accR, float accG, float accB,
+                                      double R, float height, boolean wave) {
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
-
+        int segs = 36;
         long t = System.currentTimeMillis();
-        int bands = 3;
-        int segs = 28;
-
-        for (int b = 0; b < bands; b++) {
-            float baseY = 18f + b * 9f;
-            float phase = (t / 2400.0f) + b * 1.4f;
-
-            buf.begin(GL11.GL_QUAD_STRIP, DefaultVertexFormats.POSITION_COLOR);
-            for (int i = 0; i <= segs; i++) {
-                float u = (i / (float) segs) * 2f - 1f;
-                double x = u * 90.0;
-                double wave = Math.sin(u * 3.0 + phase) * 8.0;
-                double y1 = baseY + wave;
-                double y2 = y1 + 16.0 + Math.cos(u * 2.0 - phase) * 4.0;
-                double z = 75.0 + Math.sin(u * 1.7 + b) * 12.0;
-
-                float edge = 1f - Math.abs(u);
-                float a = 0.22f * edge;
-
-                buf.pos(x, y1, z).color(accR, accG, accB, a).endVertex();
-                buf.pos(x, y2, z).color(accR, accG, accB, 0f).endVertex();
-            }
-            ts.draw();
-        }
-    }
-
-    private void drawHorizonGlow(float midR, float midG, float midB,
-                                 float accR, float accG, float accB) {
-        Tessellator ts = Tessellator.getInstance();
-        BufferBuilder buf = ts.getBuffer();
 
         buf.begin(GL11.GL_QUAD_STRIP, DefaultVertexFormats.POSITION_COLOR);
-        int segs = 24;
         for (int i = 0; i <= segs; i++) {
-            float u = (i / (float) segs) * 2f - 1f;
-            double ang = u * Math.PI * 0.75;
-            double x = Math.sin(ang) * 90.0;
-            double z = Math.cos(ang) * 90.0;
-            float edge = 1f - Math.abs(u);
-            buf.pos(x, 0.0, z).color(midR, midG, midB, 0.45f * edge).endVertex();
-            buf.pos(x, 16.0, z).color(accR, accG, accB, 0.0f).endVertex();
+            double ang = (i / (double) segs) * Math.PI * 2.0;
+            double x = Math.cos(ang) * R;
+            double z = Math.sin(ang) * R;
+            double w = wave ? Math.sin(ang * 3.0 + t / 2000.0) * 6.0 : 0.0;
+
+            double y1 = skyViewerY;
+            double y2 = skyViewerY + height + w;
+
+            float edge = 0.35f + 0.35f * (float) Math.sin(ang * 2.0 + t / 3000.0);
+
+            buf.pos(skyViewerX + x, y1, skyViewerZ + z).color(accR, accG, accB, 0.28f * edge).endVertex();
+            buf.pos(skyViewerX + x, y2, skyViewerZ + z).color(accR, accG, accB, 0f).endVertex();
         }
         ts.draw();
+    }
+
+    private void addBillboard(BufferBuilder buf, double cx, double cy, double cz,
+                              double size, float r, float g, float b, float a) {
+        double nx = skyViewerX - cx;
+        double ny = skyViewerY - cy;
+        double nz = skyViewerZ - cz;
+        double nlen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nlen < 1e-4) return;
+        nx /= nlen;
+        ny /= nlen;
+        nz /= nlen;
+
+        double ux = 0.0, uy = 1.0, uz = 0.0;
+        if (Math.abs(ny) > 0.99) {
+            ux = 0.0;
+            uy = 0.0;
+            uz = 1.0;
+        }
+
+        double rx = ny * uz - nz * uy;
+        double ry = nz * ux - nx * uz;
+        double rz = nx * uy - ny * ux;
+        double rlen = Math.sqrt(rx * rx + ry * ry + rz * rz);
+        if (rlen < 1e-6) return;
+        rx /= rlen;
+        ry /= rlen;
+        rz /= rlen;
+
+        double u2x = ry * nz - rz * ny;
+        double u2y = rz * nx - rx * nz;
+        double u2z = rx * ny - ry * nx;
+
+        double x1 = cx - rx * size - u2x * size;
+        double y1 = cy - ry * size - u2y * size;
+        double z1 = cz - rz * size - u2z * size;
+
+        double x2 = cx + rx * size - u2x * size;
+        double y2 = cy + ry * size - u2y * size;
+        double z2 = cz + rz * size - u2z * size;
+
+        double x3 = cx + rx * size + u2x * size;
+        double y3 = cy + ry * size + u2y * size;
+        double z3 = cz + rz * size + u2z * size;
+
+        double x4 = cx - rx * size + u2x * size;
+        double y4 = cy - ry * size + u2y * size;
+        double z4 = cz - rz * size + u2z * size;
+
+        buf.pos(x1, y1, z1).color(r, g, b, a).endVertex();
+        buf.pos(x2, y2, z2).color(r, g, b, a).endVertex();
+        buf.pos(x3, y3, z3).color(r, g, b, a).endVertex();
+        buf.pos(x4, y4, z4).color(r, g, b, a).endVertex();
     }
 
     private void renderNameTags(float pt) {
         Entity viewEntity = mc.getRenderViewEntity() != null ? mc.getRenderViewEntity() : mc.player;
-
-        double rx = mc.getRenderManager().viewerPosX;
-        double ry = mc.getRenderManager().viewerPosY;
-        double rz = mc.getRenderManager().viewerPosZ;
 
         FloatBuffer model = BufferUtils.createFloatBuffer(16);
         FloatBuffer proj = BufferUtils.createFloatBuffer(16);
@@ -737,8 +989,7 @@ public class FuncorVisuals {
             RayTraceResult hit = mc.world.rayTraceBlocks(eyes, targetEyes, false, true, false);
             if (hit != null && hit.typeOfHit == RayTraceResult.Type.BLOCK) continue;
 
-            boolean ok = GLU.gluProject(
-                    (float) (ix - rx), (float) (headY - ry), (float) (iz - rz),
+            boolean ok = GLU.gluProject((float) ix, (float) headY, (float) iz,
                     model, proj, viewport, win);
             if (!ok || win.get(2) < 0f || win.get(2) > 1f) continue;
 
@@ -757,6 +1008,7 @@ public class FuncorVisuals {
         int uiPx = Math.round(9.5f * S);
         int acc = accent();
 
+        GlStateManager.pushAttrib();
         GlStateManager.pushMatrix();
         GlStateManager.matrixMode(5889);
         GlStateManager.pushMatrix();
@@ -803,10 +1055,11 @@ public class FuncorVisuals {
         GlStateManager.popMatrix();
         GlStateManager.matrixMode(5888);
         GlStateManager.popMatrix();
+        GlStateManager.popAttrib();
     }
 
     // ------------------------------------------------------------------
-    // Конфиг
+    // Конфиг (default + слоты)
     // ------------------------------------------------------------------
 
     static File cfgFile;
@@ -824,10 +1077,46 @@ public class FuncorVisuals {
         if (cfgLoaded) return;
         cfgLoaded = true;
         ensureCfgFile();
+        loadFromFile(cfgFile, false);
+    }
+
+    static void saveConfig() {
+        ensureCfgFile();
+        saveToFile(cfgFile);
+    }
+
+    static void saveToFile(File file) {
+        Properties p = new Properties();
+        p.setProperty("themeIndex", Integer.toString(themeIndex));
+        p.setProperty("theme", theme().name);
+        for (Module m : MODULES) {
+            p.setProperty("mod." + m.name + ".enabled", Boolean.toString(m.enabled));
+            p.setProperty("mod." + m.name + ".bind", Integer.toString(m.bindKey));
+            for (Setting s : m.settings) {
+                String key = "set." + m.name + "." + s.name;
+                if (s.type == Setting.Type.BOOL) {
+                    p.setProperty(key, Boolean.toString(s.boolValue));
+                } else if (s.type == Setting.Type.NUMBER) {
+                    p.setProperty(key, Float.toString(s.numValue));
+                } else if (s.type == Setting.Type.CYCLE) {
+                    p.setProperty(key, s.cycleValue());
+                }
+            }
+        }
+        try {
+            File dir = file.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            try (FileOutputStream out = new FileOutputStream(file)) {
+                p.store(out, "FuncorVisuals config");
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    static void loadFromFile(File file, boolean apply) {
         Properties p = new Properties();
         try {
-            if (cfgFile.exists()) {
-                try (FileInputStream in = new FileInputStream(cfgFile)) {
+            if (file.exists()) {
+                try (FileInputStream in = new FileInputStream(file)) {
                     p.load(in);
                 }
             }
@@ -853,6 +1142,10 @@ public class FuncorVisuals {
         for (Module m : MODULES) {
             String en = p.getProperty("mod." + m.name + ".enabled");
             if (en != null) m.enabled = Boolean.parseBoolean(en);
+            String bnd = p.getProperty("mod." + m.name + ".bind");
+            if (bnd != null) {
+                try { m.bindKey = Integer.parseInt(bnd); } catch (Throwable ignored) {}
+            }
             for (Setting s : m.settings) {
                 String key = "set." + m.name + "." + s.name;
                 if (s.type == Setting.Type.BOOL) {
@@ -880,33 +1173,10 @@ public class FuncorVisuals {
                 }
             }
         }
-    }
 
-    static void saveConfig() {
-        ensureCfgFile();
-        Properties p = new Properties();
-        p.setProperty("themeIndex", Integer.toString(themeIndex));
-        p.setProperty("theme", theme().name);
-        for (Module m : MODULES) {
-            p.setProperty("mod." + m.name + ".enabled", Boolean.toString(m.enabled));
-            for (Setting s : m.settings) {
-                String key = "set." + m.name + "." + s.name;
-                if (s.type == Setting.Type.BOOL) {
-                    p.setProperty(key, Boolean.toString(s.boolValue));
-                } else if (s.type == Setting.Type.NUMBER) {
-                    p.setProperty(key, Float.toString(s.numValue));
-                } else if (s.type == Setting.Type.CYCLE) {
-                    p.setProperty(key, s.cycleValue());
-                }
-            }
-        }
-        try {
-            File dir = cfgFile.getParentFile();
-            if (dir != null && !dir.exists()) dir.mkdirs();
-            try (FileOutputStream out = new FileOutputStream(cfgFile)) {
-                p.store(out, "FuncorVisuals config");
-            }
-        } catch (Throwable ignored) {}
+        Setting thSet = THEMES_MOD.findSetting("Theme");
+        if (thSet != null) thSet.cycleIndex = themeIndex;
+        if (CUSTOM_SKY.enabled) CUSTOM_SKY.onEnable();
     }
 
     // ------------------------------------------------------------------
@@ -1418,7 +1688,11 @@ public class FuncorVisuals {
                 rrect(rowX, ry, rowX + rowW, ry + rh, 6 * s, bg);
 
                 int txtCol = lerpColor(C_TXT_DIM, C_TXT, ep);
-                rtext(uiPx, 0, m.name, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), txtCol);
+                String label = m.name;
+                if (m.bindKey != Keyboard.KEY_NONE) {
+                    label = m.name + "  [" + Keyboard.getKeyName(m.bindKey) + "]";
+                }
+                rtext(uiPx, 0, label, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), txtCol);
 
                 float tw = 26 * s, thh = 14 * s;
                 float ttx = rowX + rowW - 12 * s - tw;
