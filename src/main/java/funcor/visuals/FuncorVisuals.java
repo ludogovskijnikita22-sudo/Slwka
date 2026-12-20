@@ -84,10 +84,6 @@ public class FuncorVisuals {
     static final String SERVER_NAME = "FunCore";
     static final String SERVER_IP = "f1.rustix.me:30487";
 
-    // ==================================================================
-    // УЛЬТРА-ОПТИМИЗАЦИЯ: константы
-    // ==================================================================
-
     static final long VIS_CACHE_MS = 150;
     static final long TARGET_CACHE_MS = 100;
     static final int FONT_CACHE_MAX = 512;
@@ -311,6 +307,13 @@ public class FuncorVisuals {
 
     static final Module HUD = add(new Module("Hud", Category.VISUALS));
 
+    static final Module CHINA_HAT = add(new Module("China Hat", Category.VISUALS) {
+        {
+            settings.add(Setting.number("Radius", 0.2f, 1.0f, 0.05f, 0.45f));
+            settings.add(Setting.number("Height", 0.3f, 2.0f, 0.05f, 0.65f));
+        }
+    });
+
     static int savedClouds = -1;
 
     static final Module CUSTOM_SKY = add(new Module("Custom Sky", Category.VISUALS) {
@@ -411,10 +414,6 @@ public class FuncorVisuals {
         } catch (Throwable ignored) {}
     }
 
-    // ==================================================================
-    // Иконка окна
-    // ==================================================================
-
     static void setWindowIcon() {
         int size = 32;
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
@@ -513,10 +512,6 @@ public class FuncorVisuals {
         updateParticles();
         updateJumpCircles();
     }
-
-    // ==================================================================
-    // Чат-команды
-    // ==================================================================
 
     @SubscribeEvent
     public void onChat(ClientChatEvent e) {
@@ -755,10 +750,6 @@ public class FuncorVisuals {
         return dir;
     }
 
-    // ==================================================================
-    // Ambience / NoRender / NameTags events
-    // ==================================================================
-
     @SubscribeEvent
     public void onFogColors(EntityViewRenderEvent.FogColors e) {
         if (!AMBIENCE.enabled) return;
@@ -803,10 +794,6 @@ public class FuncorVisuals {
         if (NAMETAGS.enabled) e.setCanceled(true);
     }
 
-    // ==================================================================
-    // ОПТ: сброс GL-состояния
-    // ==================================================================
-
     static void resetGlState() {
         GlStateManager.enableTexture2D();
         GlStateManager.enableLighting();
@@ -817,10 +804,6 @@ public class FuncorVisuals {
         GlStateManager.color(1f, 1f, 1f, 1f);
     }
 
-    // ==================================================================
-    // ОПТ: World render
-    // ==================================================================
-
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (mc.player == null || mc.world == null) return;
@@ -830,7 +813,8 @@ public class FuncorVisuals {
         boolean needPar = PARTICLES.enabled && !PARTICLES_LIST.isEmpty();
         boolean needCir = JUMP_CIRCLES.enabled && !CIRCLES.isEmpty();
         boolean needTags = NAMETAGS.enabled;
-        if (!needSky && !needPar && !needCir && !needTags) return;
+        boolean needHat = CHINA_HAT.enabled;
+        if (!needSky && !needPar && !needCir && !needTags && !needHat) return;
 
         skyViewerX = mc.getRenderManager().viewerPosX;
         skyViewerY = mc.getRenderManager().viewerPosY;
@@ -841,10 +825,107 @@ public class FuncorVisuals {
         if (needSky) renderCustomSky(pt);
         if (needPar) renderParticles();
         if (needCir) renderJumpCircles();
+        if (needHat) renderChinaHat(pt);
         if (needTags) renderNameTags(pt);
     }
 
     static double skyViewerX, skyViewerY, skyViewerZ;
+
+    // ==================================================================
+    // China Hat (конус над головой игрока)
+    // ==================================================================
+
+    private void renderChinaHat(float pt) {
+        if (mc.player == null) return;
+
+        double px = mc.player.lastTickPosX + (mc.player.posX - mc.player.lastTickPosX) * pt;
+        double py = mc.player.lastTickPosY + (mc.player.posY - mc.player.lastTickPosY) * pt;
+        double pz = mc.player.lastTickPosZ + (mc.player.posZ - mc.player.lastTickPosZ) * pt;
+
+        double hx = px - skyViewerX;
+        double hy = py - skyViewerY + mc.player.height + 0.02;
+        double hz = pz - skyViewerZ;
+
+        float radius = CHINA_HAT.getNum("Radius", 0.45f);
+        float height = CHINA_HAT.getNum("Height", 0.65f);
+
+        int acc = accent();
+        float cr = ((acc >> 16) & 255) / 255f;
+        float cg = ((acc >> 8) & 255) / 255f;
+        float cb = (acc & 255) / 255f;
+
+        double topY = hy + height;
+        double baseY = hy;
+        long time = System.currentTimeMillis();
+        double rot = time * 0.0007;
+
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableLighting();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager.depthMask(false);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
+
+        Tessellator ts = Tessellator.getInstance();
+        BufferBuilder buf = ts.getBuffer();
+
+        int seg = 16;
+
+        // Боковые грани
+        buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < seg; i++) {
+            double a1 = (i / (double) seg) * Math.PI * 2.0 + rot;
+            double a2 = ((i + 1) / (double) seg) * Math.PI * 2.0 + rot;
+            double x1 = hx + Math.cos(a1) * radius;
+            double z1 = hz + Math.sin(a1) * radius;
+            double x2 = hx + Math.cos(a2) * radius;
+            double z2 = hz + Math.sin(a2) * radius;
+
+            buf.pos(hx, topY, hz).color(cr, cg, cb, 0.85f).endVertex();
+            buf.pos(x1, baseY, z1).color(cr, cg, cb, 0.30f).endVertex();
+            buf.pos(x2, baseY, z2).color(cr, cg, cb, 0.30f).endVertex();
+        }
+        ts.draw();
+
+        // Основание
+        buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < seg; i++) {
+            double a1 = (i / (double) seg) * Math.PI * 2.0 + rot;
+            double a2 = ((i + 1) / (double) seg) * Math.PI * 2.0 + rot;
+            double x1 = hx + Math.cos(a1) * radius;
+            double z1 = hz + Math.sin(a1) * radius;
+            double x2 = hx + Math.cos(a2) * radius;
+            double z2 = hz + Math.sin(a2) * radius;
+
+            buf.pos(hx, baseY, hz).color(cr, cg, cb, 0.10f).endVertex();
+            buf.pos(x1, baseY, z1).color(cr, cg, cb, 0.35f).endVertex();
+            buf.pos(x2, baseY, z2).color(cr, cg, cb, 0.35f).endVertex();
+        }
+        ts.draw();
+
+        // Обводка: рёбра от вершины и окружность основания
+        GL11.glLineWidth(1.5f);
+        buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+        for (int i = 0; i < seg; i++) {
+            double a1 = (i / (double) seg) * Math.PI * 2.0 + rot;
+            double a2 = ((i + 1) / (double) seg) * Math.PI * 2.0 + rot;
+            double x1 = hx + Math.cos(a1) * radius;
+            double z1 = hz + Math.sin(a1) * radius;
+            double x2 = hx + Math.cos(a2) * radius;
+            double z2 = hz + Math.sin(a2) * radius;
+
+            buf.pos(hx, topY, hz).color(1f, 1f, 1f, 0.9f).endVertex();
+            buf.pos(x1, baseY, z1).color(cr, cg, cb, 1f).endVertex();
+
+            buf.pos(x1, baseY, z1).color(cr, cg, cb, 0.8f).endVertex();
+            buf.pos(x2, baseY, z2).color(cr, cg, cb, 0.8f).endVertex();
+        }
+        ts.draw();
+
+        resetGlState();
+    }
 
     // ==================================================================
     // Custom Sky
@@ -1114,10 +1195,6 @@ public class FuncorVisuals {
         buf.pos(x4, y4, z4).color(r, g, b, a).endVertex();
     }
 
-    // ==================================================================
-    // Particles / JumpCircles
-    // ==================================================================
-
     static class FvParticle {
         double x, y, z;
         double vx, vy, vz;
@@ -1305,10 +1382,6 @@ public class FuncorVisuals {
         resetGlState();
     }
 
-    // ==================================================================
-    // NameTags
-    // ==================================================================
-
     static class VisCache {
         long lastCheck;
         boolean visible;
@@ -1487,10 +1560,6 @@ public class FuncorVisuals {
 
         resetGlState();
     }
-
-    // ==================================================================
-    // HUD
-    // ==================================================================
 
     static float hudWmX = 0.012f, hudWmY = 0.012f;
     static float hudThX = 0.5f, hudThY = 0.78f;
@@ -1719,13 +1788,24 @@ public class FuncorVisuals {
         resetGlState();
     }
 
+    // Безопасное имя слота: не трогаем getRegistryName()/getPath() — они могли отсутствовать в маппингах
     static String armorName(ItemStack st) {
-        String s = st.getItem().getRegistryName() != null ? st.getItem().getRegistryName().getResourcePath() : "item";
+        String s = null;
+        try {
+            s = st.getItem().getUnlocalizedName();
+        } catch (Throwable ignored) {}
+        if (s == null) s = "";
+        s = s.toLowerCase(Locale.ROOT);
         if (s.contains("helmet")) return "Helmet";
         if (s.contains("chestplate")) return "Chest";
         if (s.contains("leggings")) return "Legs";
         if (s.contains("boots")) return "Boots";
-        return s;
+        if (s.contains("chest")) return "Chest";
+        if (s.contains("leg")) return "Legs";
+        if (s.contains("boot")) return "Boots";
+        if (s.contains("helm")) return "Helmet";
+        if (s.contains("cap")) return "Chest";
+        return "Armor";
     }
 
     @SubscribeEvent
@@ -1739,10 +1819,6 @@ public class FuncorVisuals {
 
         drawHudElements(false, 0, 0);
     }
-
-    // ==================================================================
-    // HUD Editor
-    // ==================================================================
 
     public static class HudEditor extends GuiScreen {
 
@@ -1837,10 +1913,6 @@ public class FuncorVisuals {
             return false;
         }
     }
-
-    // ==================================================================
-    // Конфиг
-    // ==================================================================
 
     static File cfgFile;
     static boolean cfgLoaded;
@@ -1981,10 +2053,6 @@ public class FuncorVisuals {
         try { return Float.parseFloat(s); } catch (Throwable t) { return def; }
     }
 
-    // ==================================================================
-    // Сервер
-    // ==================================================================
-
     static boolean serverChecked;
 
     static void addServer() {
@@ -2004,10 +2072,6 @@ public class FuncorVisuals {
         } catch (Throwable t) {
         }
     }
-
-    // ==================================================================
-    // Рисование
-    // ==================================================================
 
     static int sf = 1;
     static int lastGuiScale = -1;
@@ -2139,10 +2203,6 @@ public class FuncorVisuals {
         int bl = Math.round(ba + (bb - ba) * t);
         return (al << 24) | (rr << 16) | (gg << 8) | bl;
     }
-
-    // ==================================================================
-    // Шрифт
-    // ==================================================================
 
     static final Map<String, SmoothFont> FONTS = new HashMap<String, SmoothFont>();
     static boolean awtBroken;
@@ -2328,10 +2388,6 @@ public class FuncorVisuals {
             return true;
         }
     }
-
-    // ==================================================================
-    // ClickGUI
-    // ==================================================================
 
     public static class ClickGui extends GuiScreen {
 
@@ -2796,10 +2852,6 @@ public class FuncorVisuals {
             return false;
         }
     }
-
-    // ==================================================================
-    // Главное меню
-    // ==================================================================
 
     static ResourceLocation nebulaLoc;
     static boolean nebulaTried;
