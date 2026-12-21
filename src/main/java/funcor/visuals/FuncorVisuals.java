@@ -286,7 +286,7 @@ public class FuncorVisuals {
     }
 
     // ==================================================================
-    // Модули (выключены по умолчанию)
+    // Модули
     // ==================================================================
 
     static final Module SPRINT = add(new Module("Auto Sprint", Category.MOVEMENT) {
@@ -1785,7 +1785,6 @@ public class FuncorVisuals {
         resetGlState();
     }
 
-    // Безопасно: только ItemStack.getDisplayName(), без getUnlocalizedName()/getPath()
     static String armorName(ItemStack st) {
         String s = null;
         try {
@@ -3081,16 +3080,24 @@ public class FuncorVisuals {
             hovered = mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
 
             float x1 = x * sf, y1 = y * sf, x2 = (x + width) * sf, y2 = (y + height) * sf;
-            float thh = Math.max(1.5f, sf * 0.6f);
+            float thh = Math.max(1.5f, sf * 0.7f);
             Theme th = theme();
             int acc = th.accent;
 
-            rrect(x1 + 1 * sf, y1 + 2 * sf, x2 + 1 * sf, y2 + 2 * sf, 6 * sf, 0x80000000);
+            rawBegin();
 
-            rrect(x1, y1, x2, y2, 6 * sf, hovered ? acc : th.sep);
-            rrect(x1 + thh, y1 + thh, x2 - thh, y2 - thh, Math.max(1f, 6 * sf - thh),
-                    hovered ? withAlpha(th.rowOn, 1f) : withAlpha(th.bg, 0.95f));
+            // Shadow
+            rrect(x1 + 1 * sf, y1 + 2 * sf, x2 + 1 * sf, y2 + 2 * sf, 6 * sf, 0xA0000000);
 
+            // Visible border (accent tint at rest, full accent on hover)
+            int border = hovered ? acc : withAlpha(acc, 0.6f);
+            rrect(x1, y1, x2, y2, 6 * sf, border);
+
+            // Visible inner fill (dark blue-gray, brighter than nebula bg)
+            int fill = hovered ? 0xE62A3050 : 0xE61A1E2E;
+            rrect(x1 + thh, y1 + thh, x2 - thh, y2 - thh, Math.max(1f, 6 * sf - thh), fill);
+
+            // Text
             int txtCol = hovered ? 0xFFFFFFFF : 0xFFDDE3F5;
             int cx = Math.round((x1 + x2) / 2f);
             int cy = Math.round((y1 + y2) / 2f);
@@ -3098,6 +3105,7 @@ public class FuncorVisuals {
             rtextC(px, 0, displayString, cx + Math.round(sf), cy + Math.round(sf), 0xFF000000);
             rtextC(px, 0, displayString, cx, cy, txtCol);
 
+            rawEnd();
             resetGlState();
         }
     }
