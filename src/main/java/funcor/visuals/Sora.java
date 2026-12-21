@@ -33,7 +33,7 @@ import org.lwjgl.opengl.GL11;
         acceptedMinecraftVersions = "[1.12.2]",
         clientSideOnly = true
 )
-public class SoraMod {
+public class Sora {
     public static final String MODID = "sora";
     public static final String NAME = "Sora";
     public static final String VERSION = "1.0";
