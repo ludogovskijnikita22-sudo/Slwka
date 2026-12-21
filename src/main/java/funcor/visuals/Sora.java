@@ -1,4 +1,4 @@
-package ru.sora;
+package funcor.visuals;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -27,9 +27,9 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 @Mod(
-        modid = SoraMod.MODID,
-        name = SoraMod.NAME,
-        version = SoraMod.VERSION,
+        modid = Sora.MODID,
+        name = Sora.NAME,
+        version = Sora.VERSION,
         acceptedMinecraftVersions = "[1.12.2]",
         clientSideOnly = true
 )
@@ -39,14 +39,12 @@ public class Sora {
     public static final String VERSION = "1.0";
 
     @Mod.Instance(MODID)
-    public static SoraMod instance;
+    public static Sora instance;
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
-        if (event.getSide().isClient()) {
-            ModuleManager.init();
-            MinecraftForge.EVENT_BUS.register(new EventHandler());
-        }
+        ModuleManager.init();
+        MinecraftForge.EVENT_BUS.register(new EventHandler());
     }
 
     // ==================== CONFIG ====================
