@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -26,7 +25,6 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.potion.PotionEffect;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
@@ -380,7 +378,7 @@ public class Sora {
         }
     }
 
-    // ==================== RENDER 2D (GLES SAFE + SMOOTH) ====================
+    // ==================== RENDER 2D ====================
     public static class Render2D {
 
         public static void color(int color) {
@@ -513,13 +511,8 @@ public class Sora {
             GL11.glPopMatrix();
         }
 
-        public static void ring(float cx, float cy, float r, float thickness, int color) {
-            circle(cx, cy, r, color);
-            circle(cx, cy, Math.max(0, r - thickness), 0x00000000); // no-op if not transparent; better use triangle ring
-        }
-
         public static void drawRing(float cx, float cy, float outerR, float thickness, int color) {
-            float innerR = Math.max(0, outerR - thickness);
+            float innerR = Math.max(0F, outerR - thickness);
             GL11.glPushMatrix();
             beginBlend();
             color(color);
@@ -574,7 +567,7 @@ public class Sora {
 
         public static void outlinedRoundedRect(float x, float y, float w, float h, float r, int borderColor, int fillColor) {
             roundedRect(x, y, w, h, r, borderColor);
-            roundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(0, r - 1), fillColor);
+            roundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(0F, r - 1F), fillColor);
         }
 
         public static void softShadow(float x, float y, float w, float h, float r, int color) {
@@ -582,7 +575,6 @@ public class Sora {
             roundedRect(x - 1, y - 1, w + 2, h + 2, r + 1, (color & 0x00FFFFFF) | 0x44000000);
         }
 
-        // ===== GLADKAYA BUKVA S =====
         public static void drawSLogo(float cx, float cy, float scale, int color) {
             float[][] pts = buildSPoints(44);
             float thickness = 0.27F * scale;
@@ -645,7 +637,6 @@ public class Sora {
         private static float[][] buildSPoints(int steps) {
             List<float[]> list = new ArrayList<>();
 
-            // Верхняя петля S: центр (0, -0.38), радиус 0.38, углы от -25° до -270° против часовой (в экранных координатах)
             for (int i = 0; i <= steps; i++) {
                 float t = (float) i / steps;
                 double deg = -25.0 - t * 245.0;
@@ -655,7 +646,6 @@ public class Sora {
                         (float) (-0.38 + Math.sin(rad) * 0.38)
                 });
             }
-            // Нижняя петля S: центр (0, +0.38), радиус 0.38, углы от -90° до +155°
             for (int i = 0; i <= steps; i++) {
                 float t = (float) i / steps;
                 double deg = -90.0 + t * 245.0;
@@ -668,50 +658,49 @@ public class Sora {
             return list.toArray(new float[0][]);
         }
 
-        // ===== IKONKI =====
         public static void drawIcon(int type, float cx, float cy, float s, int color) {
             switch (type) {
-                case 0: // часы / задержки
+                case 0:
                     drawRing(cx, cy, s, s * 0.25F, color);
                     drawLine(cx, cy, cx, cy - s * 0.55F, s * 0.22F, color);
                     drawLine(cx, cy, cx + s * 0.38F, cy + s * 0.15F, s * 0.22F, color);
                     break;
-                case 1: // клавиатура
+                case 1:
                     roundedRect(cx - s, cy - s * 0.6F, s * 2, s * 1.2F, s * 0.25F, color);
                     rect(cx - s * 0.6F, cy + s * 0.25F, s * 1.2F, s * 0.25F, Config.BG_PILL);
                     break;
-                case 2: // персонал / человек
-                case 8: // player
+                case 2:
+                case 8:
                     circle(cx, cy - s * 0.35F, s * 0.42F, color);
                     roundedRect(cx - s * 0.75F, cy + s * 0.15F, s * 1.5F, s * 0.65F, s * 0.3F, color);
                     break;
-                case 3: // эффекты / зелье
+                case 3:
                     drawRing(cx, cy + s * 0.15F, s * 0.8F, s * 0.25F, color);
                     rect(cx - s * 0.25F, cy - s * 0.85F, s * 0.5F, s * 0.4F, color);
                     break;
-                case 4: // окружение / компас
+                case 4:
                     drawRing(cx, cy, s * 0.9F, s * 0.22F, color);
                     drawLine(cx - s * 0.4F, cy + s * 0.4F, cx + s * 0.4F, cy - s * 0.4F, s * 0.25F, color);
                     break;
-                case 5: // combat / прицел
+                case 5:
                     drawRing(cx, cy, s * 0.85F, s * 0.22F, color);
                     drawLine(cx - s, cy, cx - s * 0.4F, cy, s * 0.2F, color);
                     drawLine(cx + s * 0.4F, cy, cx + s, cy, s * 0.2F, color);
                     drawLine(cx, cy - s, cx, cy - s * 0.4F, s * 0.2F, color);
                     drawLine(cx, cy + s * 0.4F, cx, cy + s, s * 0.2F, color);
                     break;
-                case 6: // movement / стрелки
+                case 6:
                     drawLine(cx - s * 0.5F, cy - s * 0.5F, cx + s * 0.3F, cy, s * 0.24F, color);
                     drawLine(cx + s * 0.3F, cy, cx - s * 0.5F, cy + s * 0.5F, s * 0.24F, color);
                     drawLine(cx - s * 0.1F, cy - s * 0.5F, cx + s * 0.7F, cy, s * 0.24F, color);
                     drawLine(cx + s * 0.7F, cy, cx - s * 0.1F, cy + s * 0.5F, s * 0.24F, color);
                     break;
-                case 7: // render / глаз
+                case 7:
                     circle(cx, cy, s * 0.9F, color);
                     circle(cx, cy, s * 0.45F, Config.BG_SIDEBAR);
                     circle(cx, cy, s * 0.22F, color);
                     break;
-                case 9: // misc / 3 точки
+                case 9:
                     circle(cx - s * 0.65F, cy, s * 0.22F, color);
                     circle(cx, cy, s * 0.22F, color);
                     circle(cx + s * 0.65F, cy, s * 0.22F, color);
@@ -725,7 +714,6 @@ public class Sora {
             drawCapsule(x1, y1, x2, y2, thickness * 0.5F, color);
         }
 
-        // ===== GLADKIY TEKST =====
         public static void text(String str, float x, float y, int color, boolean shadow, float scale) {
             Minecraft mc = Minecraft.getMinecraft();
             GL11.glPushMatrix();
@@ -757,7 +745,7 @@ public class Sora {
         }
     }
 
-    // ==================== MAIN MENU (AIMWARE STYLE) ====================
+    // ==================== MAIN MENU ====================
     public static class GuiSoraMainMenu extends GuiScreen {
         private final AnimPool anims = new AnimPool();
         private final long startTime = System.currentTimeMillis();
@@ -770,10 +758,8 @@ public class Sora {
             float time = (now - startTime) / 1000F;
             double open = anims.get("open", 0.0, 8.0).get();
 
-            // Фон: глубокий сине-фиолетовый градиент
             Render2D.gradient(0, 0, w, h, Config.BG_MAIN_TOP, Config.BG_MAIN_BOTTOM);
 
-            // Анимированные лучи света сверху по центру
             for (int i = -7; i <= 7; i++) {
                 float angle = i * 7.5F + (float) Math.sin(time * 0.6F + i * 0.4F) * 3F;
                 float spread = (float) Math.tan(Math.toRadians(angle)) * h;
@@ -814,12 +800,10 @@ public class Sora {
                 GL11.glPopMatrix();
             }
 
-            // Парящий логотип S с пульсацией
             float logoY = h / 2F - 92F + (float) Math.sin(time * 1.8F) * 3F;
             float pulse = 0.75F + 0.25F * (float) Math.sin(time * 3.0F);
             Render2D.drawSLogoGlow(w / 2F, logoY, 34F, Config.ACCENT_RED, pulse * (float) open);
 
-            // Подписи
             String title = "Sora";
             String sub = "PREMIUM 1.12.2 CLIENT";
             float ts = 1.2F * (float) open;
@@ -827,7 +811,6 @@ public class Sora {
             Render2D.text(title, w / 2F - Render2D.textWidth(title, ts) / 2F, h / 2F - 44, (alpha & 0xFF000000) | 0xFFFFFF, true, ts);
             Render2D.text(sub, w / 2F - Render2D.textWidth(sub, 0.75F) / 2F, h / 2F - 28, (alpha & 0xFF000000) | 0x8C93A8, true, 0.75F);
 
-            // Кнопки в стиле AIMWARE V6
             int bw = 230;
             int bh = 26;
             int bx = (w - bw) / 2;
@@ -860,7 +843,6 @@ public class Sora {
                         hover ? Config.TEXT_WHITE : 0xFFD0D6E8, 0.9F);
             }
 
-            // Нижняя подпись
             String footer = "Sora 1.0 • Forge 1.12.2 • Singleplayer Utility";
             Render2D.textShadow(footer, (w - Render2D.textWidth(footer, 0.72F)) / 2F, h - 20, 0xFF6A718A, 0.72F);
         }
@@ -893,7 +875,7 @@ public class Sora {
         }
     }
 
-    // ==================== CLICK GUI (ROCKSTAR 2.1 STYLE) ====================
+    // ==================== CLICK GUI ====================
     public static class GuiSoraClickGui extends GuiScreen {
         private Category selectedCategory = Category.COMBAT;
         private Module selectedModule = null;
@@ -908,15 +890,14 @@ public class Sora {
 
         @Override
         public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-            float open = anims.get("open", 0.0, 9.0).get();
             long elapsed = System.currentTimeMillis() - openTime;
             if (elapsed > 5) anims.get("open", 0.0, 9.0).set(1.0);
-            open = anims.get("open", 0.0, 9.0).get();
 
-            // Плавное затемнение
+            float open = (float) anims.get("open", 0.0, 9.0).get();
+
             Render2D.rect(0, 0, width, height, ((int) (120 * open) << 24));
 
-            float scale = 0.93F + 0.07F * (float) open;
+            float scale = 0.93F + 0.07F * open;
             GL11.glPushMatrix();
             GlStateManager.translate(width / 2F, height / 2F, 0F);
             GlStateManager.scale(scale, scale, 1F);
@@ -927,7 +908,6 @@ public class Sora {
             int w = winW();
             int h = winH();
 
-            // Тень и основное окно
             Render2D.softShadow(x, y, w, h, 14, 0x00000000);
             Render2D.outlinedRoundedRect(x, y, w, h, 14, Config.BORDER, Config.BG_WINDOW);
 
@@ -935,16 +915,13 @@ public class Sora {
             int midW = 154;
             int rightW = w - sidebarW - midW - 18;
 
-            // Левая панель категорий
             Render2D.roundedRect(x + 8, y + 8, sidebarW, h - 16, 10, Config.BG_SIDEBAR);
 
-            // Логотип в сайдбаре
             float pulse = 0.8F + 0.2F * (float) Math.sin((System.currentTimeMillis() % 2000) / 2000.0 * Math.PI * 2);
             Render2D.drawSLogoGlow(x + 26, y + 28, 11F, Config.ACCENT_RED, pulse);
             Render2D.textShadow("Sora", x + 42, y + 19, Config.TEXT_WHITE, 0.95F);
             Render2D.textShadow("1.12.2", x + 42, y + 30, Config.TEXT_MUTED, 0.72F);
 
-            // Плавный скользящий индикатор категории
             int catStartY = y + 56;
             int activeCatIndex = selectedCategory.ordinal();
             Anim catAnim = anims.get("catY", catStartY, 14.0);
@@ -964,7 +941,6 @@ public class Sora {
                 cy += 28;
             }
 
-            // Средняя панель: список модулей
             int mx = x + sidebarW + 18;
             int my = y + 46;
             Render2D.textShadow(selectedCategory.name.toUpperCase(), mx, y + 20, Config.TEXT_MUTED, 0.78F);
@@ -987,7 +963,6 @@ public class Sora {
                 int nameCol = interpolateColor(0xFFD0D6E8, Config.ACCENT_RED, toggleP);
                 Render2D.textShadow(m.name, mx + 6, rowY + 3, nameCol, 0.88F);
 
-                // Анимированный тумблер-точка
                 float tx = mx + midW - 22;
                 float ty = rowY + 9;
                 Render2D.circle(tx, ty, 5.5F, interpolateColor(0xFF2B3145, 0x33FF4D5A, toggleP));
@@ -996,7 +971,6 @@ public class Sora {
                 rowY += 28;
             }
 
-            // Правая панель настроек
             int px = mx + midW + 4;
             int py = y + 14;
             int ph = h - 28;
@@ -1077,7 +1051,6 @@ public class Sora {
             int sidebarW = 128;
             int midW = 154;
 
-            // Категории
             int cy = y + 56;
             for (Category cat : Category.values()) {
                 if (mouseX >= x + 12 && mouseX <= x + sidebarW && mouseY >= cy - 4 && mouseY <= cy + 20) {
@@ -1088,7 +1061,6 @@ public class Sora {
                 cy += 28;
             }
 
-            // Модули
             int mx = x + sidebarW + 18;
             int my = y + 46;
             for (Module m : ModuleManager.byCategory(selectedCategory)) {
@@ -1100,7 +1072,6 @@ public class Sora {
                 my += 28;
             }
 
-            // Настройки
             if (selectedModule != null) {
                 int px = mx + midW + 4;
                 int py = y + 14;
@@ -1162,7 +1133,7 @@ public class Sora {
         }
     }
 
-    // ==================== HUD (WESTRA RECODE STYLE) ====================
+    // ==================== HUD ====================
     public static class HudOverlay {
         private static final SimpleDateFormat TIME_FMT = new SimpleDateFormat("HH:mm");
         private static final AnimPool anims = new AnimPool();
@@ -1176,8 +1147,8 @@ public class Sora {
             long now = System.currentTimeMillis();
             float pulse = 0.75F + 0.25F * (float) Math.sin(now / 400.0);
 
-            double hudIn = anims.get("hudIn", 0.0, 8.0).get();
             anims.get("hudIn", 0.0, 8.0).set(1.0);
+            double hudIn = anims.get("hudIn", 0.0, 8.0).get();
             float slide = (float) ((1.0 - hudIn) * 30.0);
 
             String fps = "fps " + mc.getDebugFPS();
@@ -1187,7 +1158,6 @@ public class Sora {
                     (int) mc.player.posX, (int) mc.player.posY, (int) mc.player.posZ);
             String time = TIME_FMT.format(new Date());
 
-            // 1. Верхняя широкая плашка (Westra Recode)
             String prefix = "Sora Recode";
             String stats = "  ·  " + fps + "  ·  " + ping + "  ·  " + tps + "  ·  " + coords + "  ·  " + time;
 
@@ -1205,7 +1175,6 @@ public class Sora {
             Render2D.textShadow(prefix, px + 26, py + 7, Config.TEXT_WHITE, 0.92F);
             Render2D.textShadow(stats, px + 26 + prefixW, py + 7, 0xFFB8C0D8, 0.88F);
 
-            // 2. Пилюли статусов с иконками (Westra)
             int rowY = py + ph + 6;
             int curX = 8;
 
@@ -1217,7 +1186,6 @@ public class Sora {
             int effectCount = mc.player.getActivePotionEffects().size();
             int effW = drawStatusPill(mc, 8, row2Y, "Эффекты", String.valueOf(effectCount), 3, pulse);
 
-            // Если есть активный эффект — показываем как в Westra
             if (!mc.player.getActivePotionEffects().isEmpty()) {
                 PotionEffect pe = mc.player.getActivePotionEffects().iterator().next();
                 String effName = pe.getEffectName();
@@ -1232,7 +1200,6 @@ public class Sora {
 
             drawStatusPill(mc, effW + 12, row2Y, "Окружение", String.valueOf(mc.world.loadedEntityList.size()), 4, pulse);
 
-            // 3. Анимированный список активных модулей справа
             int modY = 8;
             for (Module m : ModuleManager.MODULES) {
                 float anim = (float) m.toggleAnim.get();
@@ -1248,7 +1215,6 @@ public class Sora {
                 modY += 24;
             }
 
-            // 4. TargetHUD внизу по центру
             Module targetHud = ModuleManager.byName("TargetHUD");
             if (targetHud != null && targetHud.toggled) {
                 EntityLivingBase target = findTarget(mc);
@@ -1301,7 +1267,6 @@ public class Sora {
             Render2D.softShadow(x, y, boxW, boxH, 12, 0x00000000);
             Render2D.outlinedRoundedRect(x, y, boxW, boxH, 12, 0xFF2B3147, (int) (anim * 0xF2101320));
 
-            // Аватар (реальная голова игрока или иконка моба)
             float ax = x + 7;
             float ay = y + 8;
             float as = 38;
@@ -1323,12 +1288,10 @@ public class Sora {
                 Render2D.circle(ax + as / 2F + 5, ay + as / 2F - 2, 2.2F, Config.TEXT_WHITE);
             }
 
-            // Имя и HP
             Render2D.textShadow(target.getName(), x + 52, y + 10, Config.TEXT_WHITE, 0.95F);
             String hpStr = String.format("%.1f", displayHp);
             Render2D.textShadow(hpStr, x + boxW - 12 - Render2D.textWidth(hpStr, 0.92F), y + 10, Config.ACCENT_BLUE, 0.92F);
 
-            // Полоска здоровья с градиентом
             float barX = x + 52;
             float barY = y + 25;
             float barW = boxW - 66;
@@ -1339,7 +1302,6 @@ public class Sora {
                 Render2D.gradientH(barX, barY, barW * ratio, 7, Config.ACCENT_BLUE, 0xFF8A9BFF);
             }
 
-            // Дистанция
             float dist = mc.player.getDistance(target);
             Render2D.textShadow(String.format("%.1f м", dist), x + 52, y + 37, Config.TEXT_MUTED, 0.80F);
 
