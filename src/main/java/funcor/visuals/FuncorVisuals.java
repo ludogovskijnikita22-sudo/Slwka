@@ -63,6 +63,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -176,12 +178,12 @@ public class FuncorVisuals {
     }
 
     // ==================================================================
-    // Категории / Настройки / Модули
+    // Категории
     // ==================================================================
 
     public enum Category {
         MOVEMENT("Movement"), VISUALS("Visuals"),
-        PLAYER("Player"), MISC("Misc");
+        PLAYER("Player"), CFG("Configs");
 
         final String label;
 
@@ -286,7 +288,7 @@ public class FuncorVisuals {
     }
 
     // ==================================================================
-    // Модули
+    // Модули (визуальные)
     // ==================================================================
 
     static final Module SPRINT = add(new Module("Auto Sprint", Category.MOVEMENT) {
@@ -299,6 +301,33 @@ public class FuncorVisuals {
         }
     });
 
+    static final Module CHINA_HAT = add(new Module("China Hat", Category.MOVEMENT) {
+        {
+            settings.add(Setting.number("Radius", 0.2f, 1.0f, 0.05f, 0.45f));
+            settings.add(Setting.number("Height", 0.3f, 2.0f, 0.05f, 0.65f));
+        }
+    });
+
+    static final Module JUMP_CIRCLES = add(new Module("JumpCircles", Category.MOVEMENT) {
+        {
+            settings.add(Setting.number("Size", 0.5f, 4f, 0.1f, 1.6f));
+            settings.add(Setting.number("Life", 200f, 2000f, 100f, 900f));
+        }
+    });
+
+    static final Module PARTICLES = add(new Module("Particles", Category.MOVEMENT) {
+        {
+            settings.add(Setting.number("Rate", 0f, 20f, 1f, 6f));
+            settings.add(Setting.number("Life", 200f, 5000f, 100f, 2000f));
+        }
+    });
+
+    static final Module TRAIL = add(new Module("Trail", Category.MOVEMENT) {
+        {
+            settings.add(Setting.number("Life", 200f, 3000f, 100f, 1200f));
+        }
+    });
+
     static final Module AMBIENCE = add(new Module("Ambience", Category.VISUALS));
 
     static final Module NORENDER = add(new Module("NoRender", Category.VISUALS));
@@ -306,13 +335,6 @@ public class FuncorVisuals {
     static final Module NAMETAGS = add(new Module("NameTags", Category.VISUALS));
 
     static final Module HUD = add(new Module("Hud", Category.VISUALS));
-
-    static final Module CHINA_HAT = add(new Module("China Hat", Category.VISUALS) {
-        {
-            settings.add(Setting.number("Radius", 0.2f, 1.0f, 0.05f, 0.45f));
-            settings.add(Setting.number("Height", 0.3f, 2.0f, 0.05f, 0.65f));
-        }
-    });
 
     static int savedClouds = -1;
 
@@ -365,21 +387,8 @@ public class FuncorVisuals {
         }
     });
 
-    static final Module PARTICLES = add(new Module("Particles", Category.VISUALS) {
-        {
-            settings.add(Setting.number("Rate", 0f, 20f, 1f, 6f));
-            settings.add(Setting.number("Life", 200f, 5000f, 100f, 2000f));
-        }
-    });
-
-    static final Module JUMP_CIRCLES = add(new Module("JumpCircles", Category.VISUALS) {
-        {
-            settings.add(Setting.number("Size", 0.5f, 4f, 0.1f, 1.6f));
-            settings.add(Setting.number("Life", 200f, 2000f, 100f, 900f));
-        }
-    });
-
-    static final Module THEMES_MOD = add(new Module("Themes", Category.MISC) {
+    // Themes перенесён в VISUALS
+    static final Module THEMES_MOD = add(new Module("Themes", Category.VISUALS) {
         {
             String[] names = new String[THEMES.length];
             for (int i = 0; i < THEMES.length; i++) names[i] = THEMES[i].name;
@@ -409,9 +418,7 @@ public class FuncorVisuals {
 
     @Mod.EventHandler
     public void postInit(FMLPostInitializationEvent e) {
-        try {
-            setWindowIcon();
-        } catch (Throwable ignored) {}
+        try { setWindowIcon(); } catch (Throwable ignored) {}
     }
 
     static void setWindowIcon() {
@@ -437,18 +444,13 @@ public class FuncorVisuals {
         int ty = (size + fm.getAscent() - fm.getDescent()) / 2;
         g2.drawString(txt, tx, ty);
         g2.dispose();
-
         ByteBuffer big = toIconBuffer(img, size);
-
         BufferedImage small = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         Graphics2D gs = small.createGraphics();
         gs.drawImage(img, 0, 0, 16, 16, null);
         gs.dispose();
         ByteBuffer smallBuf = toIconBuffer(small, 16);
-
-        try {
-            Display.setIcon(new ByteBuffer[]{smallBuf, big});
-        } catch (Throwable ignored) {}
+        try { Display.setIcon(new ByteBuffer[]{smallBuf, big}); } catch (Throwable ignored) {}
     }
 
     static ByteBuffer toIconBuffer(BufferedImage img, int size) {
@@ -475,19 +477,15 @@ public class FuncorVisuals {
     @SubscribeEvent
     public void onKey(InputEvent.KeyInputEvent e) {
         if (!Keyboard.getEventKeyState()) return;
-
         if (GUI_KEY.isPressed() && mc.currentScreen == null) {
             mc.displayGuiScreen(new ClickGui());
             return;
         }
-
         if (mc.currentScreen == null && mc.player != null) {
             int key = Keyboard.getEventKey();
             if (key != Keyboard.KEY_NONE) {
                 for (Module m : MODULES) {
-                    if (m.bindKey == key) {
-                        m.toggle();
-                    }
+                    if (m.bindKey == key) m.toggle();
                 }
             }
         }
@@ -511,7 +509,12 @@ public class FuncorVisuals {
 
         updateParticles();
         updateJumpCircles();
+        updateTrail();
     }
+
+    // ------------------------------------------------------------------
+    // Чат-команды
+    // ------------------------------------------------------------------
 
     @SubscribeEvent
     public void onChat(ClientChatEvent e) {
@@ -563,25 +566,18 @@ public class FuncorVisuals {
                 return;
             }
             String sub = parts[1].toLowerCase(Locale.ROOT);
-            if (sub.equals("on")) {
-                HUD.enabled = true; saveConfig(); chatMsg("Hud: ON");
-            } else if (sub.equals("off")) {
-                HUD.enabled = false; saveConfig(); chatMsg("Hud: OFF");
-            } else if (sub.equals("edit")) {
-                pendingHudEditor = true;
-                chatMsg("Открываю редактор HUD...");
-            } else if (sub.equals("reset")) {
+            if (sub.equals("on")) { HUD.enabled = true; saveConfig(); chatMsg("Hud: ON"); }
+            else if (sub.equals("off")) { HUD.enabled = false; saveConfig(); chatMsg("Hud: OFF"); }
+            else if (sub.equals("edit")) { pendingHudEditor = true; chatMsg("Открываю редактор HUD..."); }
+            else if (sub.equals("reset")) {
                 hudWmX = 0.012f; hudWmY = 0.012f;
                 hudThX = 0.5f; hudThY = 0.78f;
                 hudAhX = 0.012f; hudAhY = 0.78f;
                 saveConfig();
                 chatMsg("Позиции HUD сброшены.");
             } else if (sub.equals("list")) {
-                chatMsg("Hud=" + (HUD.enabled ? "ON" : "OFF")
-                        + " | Watermark/TargetHUD/ArmorHUD");
-            } else {
-                chatMsg(".hud [on/off/edit/reset/list]");
-            }
+                chatMsg("Hud=" + (HUD.enabled ? "ON" : "OFF") + " | Watermark/TargetHUD/ArmorHUD");
+            } else chatMsg(".hud [on/off/edit/reset/list]");
             return;
         }
 
@@ -613,30 +609,21 @@ public class FuncorVisuals {
                 return;
             }
             if (sub.equals("del") || sub.equals("remove")) {
-                if (parts.length < 3) {
-                    chatMsg("Использование: .bind del <модуль>");
-                    return;
-                }
+                if (parts.length < 3) { chatMsg("Использование: .bind del <модуль>"); return; }
                 StringBuilder modName = new StringBuilder();
                 for (int i = 2; i < parts.length; i++) {
                     if (i > 2) modName.append(' ');
                     modName.append(parts[i]);
                 }
                 Module m = findModuleLoose(modName.toString());
-                if (m == null) {
-                    chatMsg("Модуль не найден: " + modName);
-                    return;
-                }
+                if (m == null) { chatMsg("Модуль не найден: " + modName); return; }
                 m.bindKey = Keyboard.KEY_NONE;
                 saveConfig();
                 chatMsg("Бинд снят с " + m.name);
                 return;
             }
             if (sub.equals("add") || sub.equals("set")) {
-                if (parts.length < 4) {
-                    chatMsg("Использование: .bind add <модуль> <клавиша>");
-                    return;
-                }
+                if (parts.length < 4) { chatMsg("Использование: .bind add <модуль> <клавиша>"); return; }
                 String keyStr = parts[parts.length - 1];
                 StringBuilder modName = new StringBuilder();
                 for (int i = 2; i < parts.length - 1; i++) {
@@ -644,15 +631,9 @@ public class FuncorVisuals {
                     modName.append(parts[i]);
                 }
                 Module m = findModuleLoose(modName.toString());
-                if (m == null) {
-                    chatMsg("Модуль не найден: " + modName);
-                    return;
-                }
+                if (m == null) { chatMsg("Модуль не найден: " + modName); return; }
                 int key = parseKey(keyStr);
-                if (key == Keyboard.KEY_NONE) {
-                    chatMsg("Клавиша не найдена: " + keyStr);
-                    return;
-                }
+                if (key == Keyboard.KEY_NONE) { chatMsg("Клавиша не найдена: " + keyStr); return; }
                 m.bindKey = key;
                 saveConfig();
                 chatMsg(m.name + " -> " + Keyboard.getKeyName(key));
@@ -710,26 +691,16 @@ public class FuncorVisuals {
             String safe = sanitizeSlot(slot);
             File file = new File(dir, safe + ".properties");
 
-            if (sub.equals("save")) {
-                saveToFile(file);
-                chatMsg("Сохранено в слот: " + safe);
-                return;
-            }
+            if (sub.equals("save")) { saveToFile(file); chatMsg("Сохранено в слот: " + safe); return; }
             if (sub.equals("load")) {
-                if (!file.exists()) {
-                    chatMsg("Слот не найден: " + safe);
-                    return;
-                }
+                if (!file.exists()) { chatMsg("Слот не найден: " + safe); return; }
                 loadFromFile(file, true);
                 chatMsg("Загружен слот: " + safe);
                 return;
             }
             if (sub.equals("del") || sub.equals("delete")) {
-                if (file.exists() && file.delete()) {
-                    chatMsg("Слот удалён: " + safe);
-                } else {
-                    chatMsg("Не удалось удалить слот: " + safe);
-                }
+                if (file.exists() && file.delete()) chatMsg("Слот удалён: " + safe);
+                else chatMsg("Не удалось удалить слот: " + safe);
                 return;
             }
             chatMsg("Неизвестная подкоманда .kfg");
@@ -749,6 +720,43 @@ public class FuncorVisuals {
         if (!dir.exists()) dir.mkdirs();
         return dir;
     }
+
+    // ------------------------------------------------------------------
+    // Конфиг-хелперы (для вкладки Configs)
+    // ------------------------------------------------------------------
+
+    static List<File> listConfigs() {
+        File dir = getSlotsDir();
+        List<File> list = new ArrayList<File>();
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                if (f.isFile() && f.getName().endsWith(".properties")) {
+                    list.add(f);
+                }
+            }
+        }
+        Collections.sort(list, new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return a.getName().compareToIgnoreCase(b.getName());
+            }
+        });
+        return list;
+    }
+
+    static File newAutoSaveFile() {
+        File dir = getSlotsDir();
+        for (int n = 1; n < 10000; n++) {
+            File f = new File(dir, n + ".properties");
+            if (!f.exists()) return f;
+        }
+        return new File(dir, "auto_" + System.currentTimeMillis() + ".properties");
+    }
+
+    // ------------------------------------------------------------------
+    // Events
+    // ------------------------------------------------------------------
 
     @SubscribeEvent
     public void onFogColors(EntityViewRenderEvent.FogColors e) {
@@ -812,9 +820,10 @@ public class FuncorVisuals {
         boolean needSky = CUSTOM_SKY.enabled;
         boolean needPar = PARTICLES.enabled && !PARTICLES_LIST.isEmpty();
         boolean needCir = JUMP_CIRCLES.enabled && !CIRCLES.isEmpty();
+        boolean needTrail = TRAIL.enabled && !TRAIL_POINTS.isEmpty();
         boolean needTags = NAMETAGS.enabled;
         boolean needHat = CHINA_HAT.enabled;
-        if (!needSky && !needPar && !needCir && !needTags && !needHat) return;
+        if (!needSky && !needPar && !needCir && !needTrail && !needTags && !needHat) return;
 
         skyViewerX = mc.getRenderManager().viewerPosX;
         skyViewerY = mc.getRenderManager().viewerPosY;
@@ -824,6 +833,7 @@ public class FuncorVisuals {
 
         if (needSky) renderCustomSky(pt);
         if (needPar) renderParticles();
+        if (needTrail) renderTrail(pt);
         if (needCir) renderJumpCircles();
         if (needHat) renderChinaHat(pt);
         if (needTags) renderNameTags(pt);
@@ -831,9 +841,9 @@ public class FuncorVisuals {
 
     static double skyViewerX, skyViewerY, skyViewerZ;
 
-    // ==================================================================
+    // ------------------------------------------------------------------
     // China Hat
-    // ==================================================================
+    // ------------------------------------------------------------------
 
     private void renderChinaHat(float pt) {
         if (mc.player == null) return;
@@ -870,7 +880,6 @@ public class FuncorVisuals {
 
         Tessellator ts = Tessellator.getInstance();
         BufferBuilder buf = ts.getBuffer();
-
         int seg = 16;
 
         buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
@@ -924,9 +933,87 @@ public class FuncorVisuals {
         resetGlState();
     }
 
-    // ==================================================================
+    // ------------------------------------------------------------------
+    // Trail
+    // ------------------------------------------------------------------
+
+    static class TrailPoint {
+        double x, y, z;
+        long time;
+    }
+
+    static final List<TrailPoint> TRAIL_POINTS = new ArrayList<TrailPoint>();
+    static long lastTrailAdd = 0;
+
+    static void updateTrail() {
+        if (!TRAIL.enabled && TRAIL_POINTS.isEmpty()) return;
+        if (mc.player == null || mc.world == null) return;
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) TRAIL.getNum("Life", 1200f));
+
+        Iterator<TrailPoint> it = TRAIL_POINTS.iterator();
+        while (it.hasNext()) {
+            TrailPoint p = it.next();
+            if (now - p.time > life) it.remove();
+        }
+
+        if (TRAIL.enabled && now - lastTrailAdd > 40) {
+            lastTrailAdd = now;
+            TrailPoint p = new TrailPoint();
+            p.x = mc.player.posX;
+            p.y = mc.player.posY + mc.player.height * 0.5;
+            p.z = mc.player.posZ;
+            p.time = now;
+            TRAIL_POINTS.add(p);
+        }
+    }
+
+    private void renderTrail(float pt) {
+        if (TRAIL_POINTS.size() < 2) return;
+
+        long now = System.currentTimeMillis();
+        long life = Math.max(100L, (long) TRAIL.getNum("Life", 1200f));
+        int acc = accent();
+        float ar = ((acc >> 16) & 255) / 255f;
+        float ag = ((acc >> 8) & 255) / 255f;
+        float ab = (acc & 255) / 255f;
+
+        GlStateManager.disableTexture2D();
+        GlStateManager.disableLighting();
+        GlStateManager.disableCull();
+        GlStateManager.enableBlend();
+        GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+        GlStateManager.depthMask(false);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthFunc(GL11.GL_LEQUAL);
+
+        Tessellator ts = Tessellator.getInstance();
+        BufferBuilder buf = ts.getBuffer();
+        buf.begin(GL11.GL_QUAD_STRIP, DefaultVertexFormats.POSITION_COLOR);
+
+        for (int i = 0; i < TRAIL_POINTS.size(); i++) {
+            TrailPoint p = TRAIL_POINTS.get(i);
+            float age = (now - p.time) / (float) life;
+            float alpha = (1f - age) * 0.8f;
+            if (alpha <= 0.01f) continue;
+
+            double x = p.x - skyViewerX;
+            double y = p.y - skyViewerY;
+            double z = p.z - skyViewerZ;
+
+            float w = 0.08f * (1f - age);
+            buf.pos(x - w, y, z).color(ar, ag, ab, alpha).endVertex();
+            buf.pos(x + w, y, z).color(ar, ag, ab, alpha).endVertex();
+        }
+        ts.draw();
+
+        resetGlState();
+    }
+
+    // ------------------------------------------------------------------
     // Custom Sky
-    // ==================================================================
+    // ------------------------------------------------------------------
 
     static class Star {
         float x, y, z;
@@ -1192,6 +1279,10 @@ public class FuncorVisuals {
         buf.pos(x4, y4, z4).color(r, g, b, a).endVertex();
     }
 
+    // ------------------------------------------------------------------
+    // Particles
+    // ------------------------------------------------------------------
+
     static class FvParticle {
         double x, y, z;
         double vx, vy, vz;
@@ -1280,6 +1371,10 @@ public class FuncorVisuals {
 
         resetGlState();
     }
+
+    // ------------------------------------------------------------------
+    // JumpCircles
+    // ------------------------------------------------------------------
 
     static class JumpCircle {
         double x, y, z;
@@ -1378,6 +1473,10 @@ public class FuncorVisuals {
 
         resetGlState();
     }
+
+    // ------------------------------------------------------------------
+    // NameTags
+    // ------------------------------------------------------------------
 
     static class VisCache {
         long lastCheck;
@@ -1558,6 +1657,10 @@ public class FuncorVisuals {
         resetGlState();
     }
 
+    // ------------------------------------------------------------------
+    // HUD
+    // ------------------------------------------------------------------
+
     static float hudWmX = 0.012f, hudWmY = 0.012f;
     static float hudThX = 0.5f, hudThY = 0.78f;
     static float hudAhX = 0.012f, hudAhY = 0.78f;
@@ -1620,7 +1723,6 @@ public class FuncorVisuals {
 
         rawBegin();
 
-        // Watermark
         {
             float x = hudWmX * W;
             float y = hudWmY * H;
@@ -1640,7 +1742,6 @@ public class FuncorVisuals {
             bWm = new HudBounds(x, y, x + w, y + h);
         }
 
-        // TargetHUD
         {
             EntityLivingBase target = getHudTarget();
             if (target == null && editor) target = mc.player;
@@ -1710,7 +1811,6 @@ public class FuncorVisuals {
             }
         }
 
-        // ArmorHUD
         {
             List<ItemStack> armors = new ArrayList<ItemStack>();
             if (mc.player != null) {
@@ -1737,8 +1837,7 @@ public class FuncorVisuals {
                     String label;
                     String dur;
                     if (st == null || st.isEmpty()) {
-                        label = "Armor";
-                        dur = "-";
+                        label = "Armor"; dur = "-";
                     } else {
                         label = armorName(st);
                         int maxD = st.getMaxDamage();
@@ -1787,9 +1886,7 @@ public class FuncorVisuals {
 
     static String armorName(ItemStack st) {
         String s = null;
-        try {
-            s = st.getDisplayName();
-        } catch (Throwable ignored) {}
+        try { s = st.getDisplayName(); } catch (Throwable ignored) {}
         if (s == null) s = "";
         s = s.toLowerCase(Locale.ROOT);
         if (s.contains("helmet")) return "Helmet";
@@ -1817,7 +1914,6 @@ public class FuncorVisuals {
     }
 
     public static class HudEditor extends GuiScreen {
-
         static int dragId = -1;
         static float offX, offY;
 
@@ -1849,22 +1945,13 @@ public class FuncorVisuals {
             int mxR = mx * S, myR = my * S;
 
             if (bWm != null && bWm.contains(mxR, myR)) {
-                dragId = 0;
-                offX = mxR - bWm.x1;
-                offY = myR - bWm.y1;
-                return;
+                dragId = 0; offX = mxR - bWm.x1; offY = myR - bWm.y1; return;
             }
             if (bTh != null && bTh.contains(mxR, myR)) {
-                dragId = 1;
-                offX = mxR - (bTh.x1 + bTh.x2) / 2f;
-                offY = myR - (bTh.y1 + bTh.y2) / 2f;
-                return;
+                dragId = 1; offX = mxR - (bTh.x1 + bTh.x2) / 2f; offY = myR - (bTh.y1 + bTh.y2) / 2f; return;
             }
             if (bAh != null && bAh.contains(mxR, myR)) {
-                dragId = 2;
-                offX = mxR - bAh.x1;
-                offY = myR - bAh.y1;
-                return;
+                dragId = 2; offX = mxR - bAh.x1; offY = myR - bAh.y1; return;
             }
         }
 
@@ -1890,10 +1977,7 @@ public class FuncorVisuals {
 
         @Override
         protected void mouseReleased(int mx, int my, int state) {
-            if (dragId >= 0) {
-                dragId = -1;
-                saveConfig();
-            }
+            if (dragId >= 0) { dragId = -1; saveConfig(); }
         }
 
         @Override
@@ -1905,10 +1989,12 @@ public class FuncorVisuals {
         }
 
         @Override
-        public boolean doesGuiPauseGame() {
-            return false;
-        }
+        public boolean doesGuiPauseGame() { return false; }
     }
+
+    // ------------------------------------------------------------------
+    // Конфиг
+    // ------------------------------------------------------------------
 
     static File cfgFile;
     static boolean cfgLoaded;
@@ -1950,13 +2036,9 @@ public class FuncorVisuals {
             for (int j = 0, sn = m.settings.size(); j < sn; j++) {
                 Setting s = m.settings.get(j);
                 String key = "set." + m.name + "." + s.name;
-                if (s.type == Setting.Type.BOOL) {
-                    p.setProperty(key, Boolean.toString(s.boolValue));
-                } else if (s.type == Setting.Type.NUMBER) {
-                    p.setProperty(key, Float.toString(s.numValue));
-                } else if (s.type == Setting.Type.CYCLE) {
-                    p.setProperty(key, s.cycleValue());
-                }
+                if (s.type == Setting.Type.BOOL) p.setProperty(key, Boolean.toString(s.boolValue));
+                else if (s.type == Setting.Type.NUMBER) p.setProperty(key, Float.toString(s.numValue));
+                else if (s.type == Setting.Type.CYCLE) p.setProperty(key, s.cycleValue());
             }
         }
         try {
@@ -1972,19 +2054,14 @@ public class FuncorVisuals {
         Properties p = new Properties();
         try {
             if (file.exists()) {
-                try (FileInputStream in = new FileInputStream(file)) {
-                    p.load(in);
-                }
+                try (FileInputStream in = new FileInputStream(file)) { p.load(in); }
             }
         } catch (Throwable ignored) {}
 
         String th = p.getProperty("theme");
         if (th != null) {
             for (int i = 0; i < THEMES.length; i++) {
-                if (THEMES[i].name.equalsIgnoreCase(th)) {
-                    themeIndex = i;
-                    break;
-                }
+                if (THEMES[i].name.equalsIgnoreCase(th)) { themeIndex = i; break; }
             }
         }
         String thi = p.getProperty("themeIndex");
@@ -2007,9 +2084,7 @@ public class FuncorVisuals {
             String en = p.getProperty("mod." + m.name + ".enabled");
             if (en != null) m.enabled = Boolean.parseBoolean(en);
             String bnd = p.getProperty("mod." + m.name + ".bind");
-            if (bnd != null) {
-                try { m.bindKey = Integer.parseInt(bnd); } catch (Throwable ignored) {}
-            }
+            if (bnd != null) { try { m.bindKey = Integer.parseInt(bnd); } catch (Throwable ignored) {} }
             for (int j = 0, sn = m.settings.size(); j < sn; j++) {
                 Setting s = m.settings.get(j);
                 String key = "set." + m.name + "." + s.name;
@@ -2029,10 +2104,7 @@ public class FuncorVisuals {
                     String v = p.getProperty(key);
                     if (v != null && s.options != null) {
                         for (int k = 0; k < s.options.length; k++) {
-                            if (s.options[k].equalsIgnoreCase(v)) {
-                                s.cycleIndex = k;
-                                break;
-                            }
+                            if (s.options[k].equalsIgnoreCase(v)) { s.cycleIndex = k; break; }
                         }
                     }
                 }
@@ -2061,13 +2133,14 @@ public class FuncorVisuals {
                 if (SERVER_IP.equalsIgnoreCase(list.getServerData(i).serverIP)) return;
             }
             list.addServerData(new ServerData(SERVER_NAME, SERVER_IP, false));
-            for (int i = list.countServers() - 1; i > 0; i--) {
-                list.swapServers(i, i - 1);
-            }
+            for (int i = list.countServers() - 1; i > 0; i--) list.swapServers(i, i - 1);
             list.saveServerList();
-        } catch (Throwable t) {
-        }
+        } catch (Throwable t) {}
     }
+
+    // ------------------------------------------------------------------
+    // Рисование
+    // ------------------------------------------------------------------
 
     static int sf = 1;
     static int lastGuiScale = -1;
@@ -2092,24 +2165,15 @@ public class FuncorVisuals {
         GlStateManager.scale(1f / sf, 1f / sf, 1f);
     }
 
-    static void rawEnd() {
-        GlStateManager.popMatrix();
-    }
+    static void rawEnd() { GlStateManager.popMatrix(); }
 
     static void rrect(float x1, float y1, float x2, float y2, float r, int color) {
         float minSide = Math.min(x2 - x1, y2 - y1);
         r = Math.min(r, minSide / 2f);
-
-        if (r < 0.1f) {
-            solid(x1, y1, x2, y2, color);
-            return;
-        }
-
+        if (r < 0.1f) { solid(x1, y1, x2, y2, color); return; }
         fan(x1, y1, x2, y2, r, color);
         int fa = ((color >>> 24) & 255) * 2 / 5;
-        if (fa > 0) {
-            fan(x1 - 0.6f, y1 - 0.6f, x2 + 0.6f, y2 + 0.6f, r + 0.6f, (fa << 24) | (color & 0xFFFFFF));
-        }
+        if (fa > 0) fan(x1 - 0.6f, y1 - 0.6f, x2 + 0.6f, y2 + 0.6f, r + 0.6f, (fa << 24) | (color & 0xFFFFFF));
     }
 
     static void fan(float x1, float y1, float x2, float y2, float r, int color) {
@@ -2280,13 +2344,8 @@ public class FuncorVisuals {
         static class Tex {
             final ResourceLocation loc;
             final int w, h, asc, adv;
-
             Tex(ResourceLocation loc, int w, int h, int asc, int adv) {
-                this.loc = loc;
-                this.w = w;
-                this.h = h;
-                this.asc = asc;
-                this.adv = adv;
+                this.loc = loc; this.w = w; this.h = h; this.asc = asc; this.adv = adv;
             }
         }
 
@@ -2334,10 +2393,7 @@ public class FuncorVisuals {
             }
         }
 
-        int width(String s) {
-            Tex t = get(s);
-            return t == null ? -1 : t.adv;
-        }
+        int width(String s) { Tex t = get(s); return t == null ? -1 : t.adv; }
 
         int dynWidth(String s) {
             int w = 0;
@@ -2385,6 +2441,10 @@ public class FuncorVisuals {
         }
     }
 
+    // ==================================================================
+    // ClickGUI — Pulse Visuals стиль + вкладка Configs
+    // ==================================================================
+
     public static class ClickGui extends GuiScreen {
 
         static final int C_TXT       = 0xFFFFFFFF;
@@ -2392,46 +2452,46 @@ public class FuncorVisuals {
         static final int C_KNOB_OFF  = 0xFF6E7488;
         static final int C_KNOB_ON   = 0xFFFFFFFF;
 
-        static final float PAD_TOP = 10, TAB_H = 30, GAP_TAB = 8;
-        static final float SEARCH_H = 26, GAP_SEARCH = 10;
-        static final float ROW = 26, SET_ROW = 22;
-        static final float FOOTER_H = 26;
-        static final int VIEW_ROWS = 6;
+        static final float SIDE_W = 104, PAD = 10;
+        static final float ROW = 24, SET_ROW = 22;
 
         static final Map<String, Float> ANIM = new HashMap<String, Float>();
         static long lastFrame;
 
         String query = "";
-        Category active = Category.VISUALS;
+        Category active = Category.MOVEMENT;
         float scroll, maxScroll;
 
         final Map<String, Boolean> expanded = new HashMap<String, Boolean>();
         final Map<Setting, float[]> sliderBounds = new HashMap<Setting, float[]>();
         Setting draggingSlider;
 
-        float s, px, py, pw, ph;
+        float s, px, py, pw, ph, sideW;
         int uiPx, tabPx;
 
         void layout() {
             float W = mc.displayWidth, H = mc.displayHeight;
             s = Math.min(W / 720f, H / 480f);
             if (s < 0.6f) s = 0.6f;
-            pw = 430 * s;
-            float listH = VIEW_ROWS * ROW * s;
-            ph = (PAD_TOP + TAB_H + GAP_TAB + SEARCH_H + GAP_SEARCH) * s + listH + (FOOTER_H + 6) * s;
+            pw = 460 * s;
+            ph = 300 * s;
             px = (W - pw) / 2f;
             py = (H - ph) / 2f;
+            sideW = SIDE_W * s;
             uiPx = Math.round(9.5f * s);
             tabPx = Math.round(9f * s);
         }
 
-        float tabTop()    { return py + PAD_TOP * s; }
-        float tabBottom() { return py + (PAD_TOP + TAB_H) * s; }
-        float searchTop() { return tabBottom() + GAP_TAB * s; }
-        float listTop()   { return searchTop() + SEARCH_H * s + GAP_SEARCH * s; }
-        float listViewH() { return VIEW_ROWS * ROW * s; }
-        float footerTop() { return listTop() + listViewH() + 4 * s; }
-        float padX()      { return 12 * s; }
+        float contentX() { return px + sideW + PAD * s; }
+        float contentW() { return pw - sideW - PAD * 2 * s; }
+        float searchY() { return py + PAD * s; }
+        float searchH() { return 24 * s; }
+        float listTop() { return searchY() + searchH() + 6 * s; }
+        float listH() { return ph - (listTop() - py) - PAD * s; }
+
+        boolean isCfgTab() {
+            return active == Category.CFG;
+        }
 
         List<Module> visible() {
             List<Module> list = new ArrayList<Module>();
@@ -2445,6 +2505,19 @@ public class FuncorVisuals {
                 }
             }
             return list;
+        }
+
+        List<File> filteredConfigs() {
+            List<File> all = listConfigs();
+            String q = query.trim().toLowerCase(Locale.ROOT);
+            if (q.isEmpty()) return all;
+            List<File> out = new ArrayList<File>();
+            for (int i = 0, n = all.size(); i < n; i++) {
+                File f = all.get(i);
+                String nm = f.getName().substring(0, f.getName().length() - ".properties".length());
+                if (nm.toLowerCase(Locale.ROOT).contains(q)) out.add(f);
+            }
+            return out;
         }
 
         boolean isExpanded(Module m) {
@@ -2477,7 +2550,7 @@ public class FuncorVisuals {
             super.handleMouseInput();
             int dw = Mouse.getEventDWheel();
             if (dw != 0) {
-                scroll -= (dw > 0 ? 1 : -1) * 28 * s;
+                scroll -= (dw > 0 ? 1 : -1) * 24 * s;
                 if (scroll < 0) scroll = 0;
                 if (scroll > maxScroll) scroll = maxScroll;
             }
@@ -2495,9 +2568,15 @@ public class FuncorVisuals {
             lastFrame = now;
 
             Theme th = theme();
-            List<Module> rows = visible();
-            float padX = padX();
-            maxScroll = Math.max(0, contentHeight(rows) - listViewH());
+            boolean isCfg = isCfgTab();
+            List<Module> rows = isCfg ? new ArrayList<Module>() : visible();
+            List<File> cfgs = isCfg ? filteredConfigs() : null;
+
+            if (isCfg) {
+                maxScroll = Math.max(0, (cfgs.size() + 1) * ROW * s - listH());
+            } else {
+                maxScroll = Math.max(0, contentHeight(rows) - listH());
+            }
             if (scroll > maxScroll) scroll = maxScroll;
 
             sliderBounds.clear();
@@ -2505,39 +2584,54 @@ public class FuncorVisuals {
             rawBegin();
 
             rrect(px, py, px + pw, py + ph, 10 * s, th.bg);
+            rrect(px, py, px + sideW, py + ph, 10 * s, withAlpha(th.field, 0.85f));
 
+            // Sidebar — категории
             Category[] cats = Category.values();
-            float slot = (pw - padX * 2) / cats.length;
-            float tTop = tabTop(), tBot = tabBottom();
-            float tCy = (tTop + tBot) / 2f;
-            boolean searching = !query.trim().isEmpty();
+            float cy = py + PAD * s + 6 * s;
             for (int i = 0; i < cats.length; i++) {
                 Category c = cats[i];
-                float sx = px + padX + i * slot;
-                boolean hov = mx >= sx && mx < sx + slot && my >= tTop && my < tBot;
-                boolean act = c == active && !searching;
-
-                int tw = rtextW(tabPx, 0, c.label);
-                int col = act ? th.accent : (hov ? C_TXT : C_TXT_DIM);
-                rtext(tabPx, 0, c.label, Math.round(sx + (slot - tw) / 2f), Math.round(tCy), col);
+                boolean act = c == active && query.trim().isEmpty();
+                boolean hov = mx >= px && mx <= px + sideW && my >= cy && my <= cy + 26 * s;
 
                 if (act) {
-                    float uw = tw + 10 * s;
-                    float ux = sx + (slot - uw) / 2f;
-                    float uy = tBot - 3.5f * s;
-                    rrect(ux, uy, ux + uw, uy + 2.5f * s, 1.25f * s, th.accent);
+                    rrect(px + 4 * s, cy, px + sideW - 4 * s, cy + 26 * s, 6 * s, th.rowOn);
+                    rrect(px + 4 * s, cy + 6 * s, px + 4 * s + 2 * s, cy + 20 * s, 1 * s, th.accent);
+                } else if (hov) {
+                    rrect(px + 4 * s, cy, px + sideW - 4 * s, cy + 26 * s, 6 * s, th.rowHov);
                 }
+
+                int col = act ? th.accent : (hov ? C_TXT : C_TXT_DIM);
+                rtext(tabPx, 0, c.label, Math.round(px + 16 * s), Math.round(cy + 13 * s), col);
+
+                cy += 30 * s;
             }
-            solid(px + padX, tBot, px + pw - padX, tBot + Math.max(1f, s * 0.5f), th.sep);
 
-            float sy = searchTop();
-            float sh = SEARCH_H * s;
-            float sx1 = px + padX, sx2 = px + pw - padX;
-            rrect(sx1, sy, sx2, sy + sh, 6 * s, th.sep);
+            // Точки тем внизу sidebar
+            float dotY = py + ph - 18 * s;
+            float dotGap = 11 * s;
+            float dotsW = (THEMES.length - 1) * dotGap;
+            float dotsX = px + (sideW - dotsW) / 2f;
+            for (int i = 0; i < THEMES.length; i++) {
+                Theme t = THEMES[i];
+                float dx = dotsX + i * dotGap;
+                boolean sel = i == themeIndex;
+                if (sel) {
+                    rrect(dx - 4 * s, dotY - 4 * s, dx + 4 * s, dotY + 4 * s, 4 * s, 0xFFFFFFFF);
+                }
+                rrect(dx - 3 * s, dotY - 3 * s, dx + 3 * s, dotY + 3 * s, 3 * s, t.accent);
+            }
+
+            // Search
+            float cx = contentX();
+            float cw = contentW();
+            float sy = searchY();
+            float sh = searchH();
+            rrect(cx, sy, cx + cw, sy + sh, 6 * s, th.sep);
             float b = 1.5f * s;
-            rrect(sx1 + b, sy + b, sx2 - b, sy + sh - b, Math.max(1f, 6 * s - b), th.field);
+            rrect(cx + b, sy + b, cx + cw - b, sy + sh - b, Math.max(1f, 6 * s - b), th.field);
 
-            int tx = Math.round(sx1 + 10 * s);
+            int tx = Math.round(cx + 10 * s);
             int tcy = Math.round(sy + sh / 2f);
             int qw = 0;
             if (query.isEmpty()) {
@@ -2547,144 +2641,157 @@ public class FuncorVisuals {
                 qw = rtextDynW(uiPx, 0, query);
             }
             if ((System.currentTimeMillis() / 500) % 2 == 0) {
-                float cx = tx + qw + 2 * s;
-                solid(cx, tcy - 6 * s, cx + Math.max(1f, s * 0.8f), tcy + 6 * s, th.accent);
+                float qx = tx + qw + 2 * s;
+                solid(qx, tcy - 6 * s, qx + Math.max(1f, s * 0.8f), tcy + 6 * s, th.accent);
             }
 
+            // List
             float listTop = listTop();
-            float listH = listViewH();
-            float rowX = px + padX;
-            float rowW = pw - padX * 2;
+            float listH = listH();
+            float rowX = cx;
+            float rowW = cw;
 
             GL11.glEnable(GL11.GL_SCISSOR_TEST);
             int scX = (int) rowX;
             int scY = mc.displayHeight - (int) (listTop + listH);
             int scW = (int) rowW;
             int scH = (int) listH;
-            if (scW > 0 && scH > 0) {
-                GL11.glScissor(scX, scY, scW, scH);
-            }
+            if (scW > 0 && scH > 0) GL11.glScissor(scX, scY, scW, scH);
 
-            if (rows.isEmpty()) {
-                rtextC(uiPx, 0, searching ? "Ничего не найдено" : "Нет модулей",
-                        Math.round(px + pw / 2f), Math.round(listTop + ROW * s / 2f), C_TXT_DIM);
-            }
+            if (isCfg) {
+                // CFG-вкладка
+                float curY = listTop - scroll;
 
-            float curY = listTop - scroll;
-            for (int ri = 0, rn = rows.size(); ri < rn; ri++) {
-                Module m = rows.get(ri);
-                float ry = curY + 2 * s;
-                float rh = (ROW - 4) * s;
-                boolean hov = mx >= rowX && mx <= rowX + rowW && my >= ry && my <= ry + rh;
-
-                float hp = anim("h:" + m.name, hov, dt);
-                float ep = anim("e:" + m.name, m.enabled, dt);
-
-                int bg = lerpColor(withAlpha(th.rowHov, hp), th.rowOn, ep);
-                rrect(rowX, ry, rowX + rowW, ry + rh, 6 * s, bg);
-
-                int txtCol = lerpColor(C_TXT_DIM, C_TXT, ep);
-                String label = m.name;
-                if (m.bindKey != Keyboard.KEY_NONE) {
-                    label = m.name + "  [" + Keyboard.getKeyName(m.bindKey) + "]";
-                }
-                rtext(uiPx, 0, label, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), txtCol);
-
-                float tw = 26 * s, thh = 14 * s;
-                float ttx = rowX + rowW - 12 * s - tw;
-                float tty = ry + (rh - thh) / 2f;
-                int track = lerpColor(th.sep, th.accent, ep);
-                rrect(ttx, tty, ttx + tw, tty + thh, thh / 2f, track);
-
-                float kr = 5 * s;
-                float kx = ttx + thh / 2f + (tw - thh) * ep;
-                float ky = tty + thh / 2f;
-                rrect(kx - kr, ky - kr, kx + kr, ky + kr, kr, lerpColor(C_KNOB_OFF, C_KNOB_ON, ep));
-
-                if (!m.settings.isEmpty()) {
-                    float ax = ttx - 16 * s;
-                    boolean exp = isExpanded(m);
-                    rtextC(uiPx, 1, exp ? "-" : "+", Math.round(ax), Math.round(ry + rh / 2f), C_TXT_DIM);
-                }
-
+                // "+ Save current"
+                float saveRy = curY + 2 * s;
+                float saveRh = (ROW - 4) * s;
+                boolean saveHov = mx >= rowX && mx <= rowX + rowW && my >= saveRy && my <= saveRy + saveRh;
+                float saveHp = anim("h:cfg:save", saveHov, dt);
+                rrect(rowX, saveRy, rowX + rowW, saveRy + saveRh, 6 * s, withAlpha(th.rowHov, saveHp));
+                rtext(uiPx, 0, "+ Save current", Math.round(rowX + 12 * s), Math.round(saveRy + saveRh / 2f), th.accent);
                 curY += ROW * s;
 
-                if (isExpanded(m)) {
-                    float setX = rowX + 14 * s;
-                    float setW = rowW - 14 * s;
-                    for (int si = 0, sn = m.settings.size(); si < sn; si++) {
-                        Setting st = m.settings.get(si);
-                        float sy1 = curY + 2 * s;
-                        float shRow = (SET_ROW - 4) * s;
-                        rrect(setX, sy1, setX + setW, sy1 + shRow, 5 * s, withAlpha(th.field, 0.72f));
+                if (cfgs.isEmpty()) {
+                    rtextC(uiPx, 0, query.trim().isEmpty() ? "Нет сохранённых конфигов" : "Ничего не найдено",
+                            Math.round(rowX + rowW / 2f), Math.round(curY + ROW * s / 2f), C_TXT_DIM);
+                }
 
-                        int labelY = Math.round(sy1 + shRow * 0.38f);
+                for (int i = 0, n = cfgs.size(); i < n; i++) {
+                    File f = cfgs.get(i);
+                    String nm = f.getName().substring(0, f.getName().length() - ".properties".length());
+                    float ry = curY + 2 * s;
+                    float rh = (ROW - 4) * s;
+                    boolean hov = mx >= rowX && mx <= rowX + rowW && my >= ry && my <= ry + rh;
+                    float hp = anim("h:cfg:" + nm, hov, dt);
+                    rrect(rowX, ry, rowX + rowW, ry + rh, 6 * s, withAlpha(th.rowHov, hp));
+                    rtext(uiPx, 0, nm, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), 0xFFFFFFFF);
+                    String btn = "Load";
+                    int btnW = rtextW(uiPx, 0, btn);
+                    rtext(uiPx, 0, btn,
+                            Math.round(rowX + rowW - 12 * s - btnW),
+                            Math.round(ry + rh / 2f), th.accent);
+                    curY += ROW * s;
+                }
+            } else {
+                // Обычный список модулей
+                if (rows.isEmpty()) {
+                    rtextC(uiPx, 0, query.trim().isEmpty() ? "Нет модулей" : "Ничего не найдено",
+                            Math.round(rowX + rowW / 2f), Math.round(listTop + listH / 2f), C_TXT_DIM);
+                }
 
-                        if (st.type == Setting.Type.BOOL) {
-                            rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
+                float curY = listTop - scroll;
+                for (int ri = 0, rn = rows.size(); ri < rn; ri++) {
+                    Module m = rows.get(ri);
+                    float ry = curY + 2 * s;
+                    float rh = (ROW - 4) * s;
+                    boolean hov = mx >= rowX && mx <= rowX + rowW && my >= ry && my <= ry + rh;
 
-                            float btw = 20 * s, bth = 10 * s;
-                            float btx = setX + setW - 8 * s - btw;
-                            float bty = sy1 + (shRow - bth) / 2f;
-                            rrect(btx, bty, btx + btw, bty + bth, bth / 2f,
-                                    st.boolValue ? th.accent : th.sep);
-                            float bkr = 4 * s;
-                            float bkx = btx + bth / 2f + (btw - bth) * (st.boolValue ? 1f : 0f);
-                            float bky = bty + bth / 2f;
-                            rrect(bkx - bkr, bky - bkr, bkx + bkr, bky + bkr, bkr,
-                                    st.boolValue ? C_KNOB_ON : C_KNOB_OFF);
-                        } else if (st.type == Setting.Type.NUMBER) {
-                            String valStr = st.step >= 1f
-                                    ? String.format(Locale.US, "%.0f", st.numValue)
-                                    : String.format(Locale.US, "%.1f", st.numValue);
-                            rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
-                            int vw = rtextW(uiPx, 0, valStr);
-                            rtext(uiPx, 0, valStr, Math.round(setX + setW - 8 * s - vw), labelY, C_TXT);
+                    float hp = anim("h:" + m.name, hov, dt);
+                    float ep = anim("e:" + m.name, m.enabled, dt);
 
-                            float trackX1 = setX + 8 * s;
-                            float trackX2 = setX + setW - 8 * s;
-                            float trackY1 = sy1 + shRow - 6 * s;
-                            float trackY2 = trackY1 + 2.5f * s;
-                            rrect(trackX1, trackY1, trackX2, trackY2, 1.25f * s, th.sep);
+                    int bg = lerpColor(withAlpha(th.rowHov, hp), th.rowOn, ep);
+                    rrect(rowX, ry, rowX + rowW, ry + rh, 6 * s, bg);
 
-                            float t = (st.numValue - st.min) / (st.max - st.min);
-                            float fillX = trackX1 + (trackX2 - trackX1) * t;
-                            rrect(trackX1, trackY1, fillX, trackY2, 1.25f * s, th.accent);
+                    int txtCol = lerpColor(C_TXT_DIM, C_TXT, ep);
+                    String label = m.name;
+                    if (m.bindKey != Keyboard.KEY_NONE) {
+                        label = m.name + "  [" + Keyboard.getKeyName(m.bindKey) + "]";
+                    }
+                    rtext(uiPx, 0, label, Math.round(rowX + 12 * s), Math.round(ry + rh / 2f), txtCol);
 
-                            sliderBounds.put(st, new float[]{trackX1, sy1, trackX2, sy1 + shRow});
-                        } else if (st.type == Setting.Type.CYCLE) {
-                            rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
-                            String valStr = st.cycleValue();
-                            int vw = rtextW(uiPx, 0, valStr);
-                            rtext(uiPx, 0, valStr, Math.round(setX + setW - 8 * s - vw), labelY, th.accent);
+                    float tw = 26 * s, thh = 14 * s;
+                    float ttx = rowX + rowW - 12 * s - tw;
+                    float tty = ry + (rh - thh) / 2f;
+                    int track = lerpColor(th.sep, th.accent, ep);
+                    rrect(ttx, tty, ttx + tw, tty + thh, thh / 2f, track);
+
+                    float kr = 5 * s;
+                    float kx = ttx + thh / 2f + (tw - thh) * ep;
+                    float ky = tty + thh / 2f;
+                    rrect(kx - kr, ky - kr, kx + kr, ky + kr, kr, lerpColor(C_KNOB_OFF, C_KNOB_ON, ep));
+
+                    if (!m.settings.isEmpty()) {
+                        float ax = ttx - 16 * s;
+                        boolean exp = isExpanded(m);
+                        rtextC(uiPx, 1, exp ? "-" : "+", Math.round(ax), Math.round(ry + rh / 2f), C_TXT_DIM);
+                    }
+
+                    curY += ROW * s;
+
+                    if (isExpanded(m)) {
+                        float setX = rowX + 14 * s;
+                        float setW = rowW - 14 * s;
+                        for (int si = 0, sn = m.settings.size(); si < sn; si++) {
+                            Setting st = m.settings.get(si);
+                            float sy1 = curY + 2 * s;
+                            float shRow = (SET_ROW - 4) * s;
+                            rrect(setX, sy1, setX + setW, sy1 + shRow, 5 * s, withAlpha(th.field, 0.72f));
+
+                            int labelY = Math.round(sy1 + shRow * 0.38f);
+
+                            if (st.type == Setting.Type.BOOL) {
+                                rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
+                                float btw = 20 * s, bth = 10 * s;
+                                float btx = setX + setW - 8 * s - btw;
+                                float bty = sy1 + (shRow - bth) / 2f;
+                                rrect(btx, bty, btx + btw, bty + bth, bth / 2f, st.boolValue ? th.accent : th.sep);
+                                float bkr = 4 * s;
+                                float bkx = btx + bth / 2f + (btw - bth) * (st.boolValue ? 1f : 0f);
+                                float bky = bty + bth / 2f;
+                                rrect(bkx - bkr, bky - bkr, bkx + bkr, bky + bkr, bkr, st.boolValue ? C_KNOB_ON : C_KNOB_OFF);
+                            } else if (st.type == Setting.Type.NUMBER) {
+                                String valStr = st.step >= 1f
+                                        ? String.format(Locale.US, "%.0f", st.numValue)
+                                        : String.format(Locale.US, "%.1f", st.numValue);
+                                rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
+                                int vw = rtextW(uiPx, 0, valStr);
+                                rtext(uiPx, 0, valStr, Math.round(setX + setW - 8 * s - vw), labelY, C_TXT);
+
+                                float trackX1 = setX + 8 * s;
+                                float trackX2 = setX + setW - 8 * s;
+                                float trackY1 = sy1 + shRow - 6 * s;
+                                float trackY2 = trackY1 + 2.5f * s;
+                                rrect(trackX1, trackY1, trackX2, trackY2, 1.25f * s, th.sep);
+
+                                float t = (st.numValue - st.min) / (st.max - st.min);
+                                float fillX = trackX1 + (trackX2 - trackX1) * t;
+                                rrect(trackX1, trackY1, fillX, trackY2, 1.25f * s, th.accent);
+
+                                sliderBounds.put(st, new float[]{trackX1, sy1, trackX2, sy1 + shRow});
+                            } else if (st.type == Setting.Type.CYCLE) {
+                                rtext(uiPx, 0, st.name, Math.round(setX + 8 * s), labelY, C_TXT_DIM);
+                                String valStr = st.cycleValue();
+                                int vw = rtextW(uiPx, 0, valStr);
+                                rtext(uiPx, 0, valStr, Math.round(setX + setW - 8 * s - vw), labelY, th.accent);
+                            }
+
+                            curY += SET_ROW * s;
                         }
-
-                        curY += SET_ROW * s;
                     }
                 }
             }
 
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
-
-            float fTop = footerTop();
-            solid(px + padX, fTop, px + pw - padX, fTop + Math.max(1f, s * 0.5f), th.sep);
-            int fCy = Math.round(fTop + (FOOTER_H * s) / 2f);
-            rtext(uiPx, 0, "Theme: " + th.name, Math.round(px + padX), fCy, C_TXT_DIM);
-
-            float dotR = 5 * s;
-            float dotGap = 14 * s;
-            float dotsStartX = px + pw - padX - THEMES.length * dotGap;
-            for (int i = 0; i < THEMES.length; i++) {
-                Theme t = THEMES[i];
-                float dx = dotsStartX + i * dotGap;
-                boolean sel = i == themeIndex;
-                if (sel) {
-                    rrect(dx - dotR - 2.5f * s, fCy - dotR - 2.5f * s,
-                            dx + dotR + 2.5f * s, fCy + dotR + 2.5f * s,
-                            dotR + 2.5f * s, 0xFFFFFFFF);
-                }
-                rrect(dx - dotR, fCy - dotR, dx + dotR, fCy + dotR, dotR, t.accent);
-            }
 
             rawEnd();
             resetGlState();
@@ -2696,9 +2803,7 @@ public class FuncorVisuals {
             float t = (mx - b[0]) / Math.max(1f, b[2] - b[0]);
             t = Math.max(0f, Math.min(1f, t));
             float raw = st.min + (st.max - st.min) * t;
-            if (st.step > 0f) {
-                raw = Math.round(raw / st.step) * st.step;
-            }
+            if (st.step > 0f) raw = Math.round(raw / st.step) * st.step;
             raw = Math.max(st.min, Math.min(st.max, raw));
             st.numValue = raw;
         }
@@ -2711,43 +2816,83 @@ public class FuncorVisuals {
 
             int mx = mxGui * sf;
             int my = myGui * sf;
-            float padX = padX();
 
-            float fTop = footerTop();
-            if (my >= fTop && my <= fTop + FOOTER_H * s) {
-                int fCy = Math.round(fTop + (FOOTER_H * s) / 2f);
-                float dotGap = 14 * s;
-                float dotsStartX = px + pw - padX - THEMES.length * dotGap;
+            // Theme dots
+            float dotY = py + ph - 18 * s;
+            float dotGap = 11 * s;
+            float dotsW = (THEMES.length - 1) * dotGap;
+            float dotsX = px + (sideW - dotsW) / 2f;
+            if (Math.abs(my - dotY) <= 8 * s) {
                 for (int i = 0; i < THEMES.length; i++) {
-                    float dx = dotsStartX + i * dotGap;
-                    if (Math.abs(mx - dx) <= 8 * s && Math.abs(my - fCy) <= 10 * s) {
+                    float dx = dotsX + i * dotGap;
+                    if (Math.abs(mx - dx) <= 6 * s) {
                         setTheme(i);
                         return;
                     }
                 }
             }
 
+            // Категории
             Category[] cats = Category.values();
-            float slot = (pw - padX * 2) / cats.length;
-            float tTop = tabTop(), tBot = tabBottom();
-            if (my >= tTop && my < tBot && mx >= px + padX && mx < px + pw - padX) {
-                int idx = (int) ((mx - (px + padX)) / slot);
-                if (idx >= 0 && idx < cats.length) {
-                    active = cats[idx];
-                    query = "";
-                    scroll = 0;
-                    return;
+            float cy = py + PAD * s + 6 * s;
+            if (mx >= px && mx <= px + sideW) {
+                for (int i = 0; i < cats.length; i++) {
+                    if (my >= cy && my <= cy + 26 * s) {
+                        active = cats[i];
+                        query = "";
+                        scroll = 0;
+                        return;
+                    }
+                    cy += 30 * s;
                 }
             }
 
-            List<Module> rows = visible();
             float listTop = listTop();
-            float listH = listViewH();
-            float rowX = px + padX;
-            float rowW = pw - padX * 2;
-
+            float listH = listH();
+            float rowX = contentX();
+            float rowW = contentW();
             if (my < listTop || my > listTop + listH) return;
 
+            boolean isCfg = isCfgTab();
+
+            if (isCfg) {
+                float curY = listTop - scroll;
+
+                // Save row
+                float saveRy = curY + 2 * s;
+                float saveRh = (ROW - 4) * s;
+                if (button == 0 && mx >= rowX && mx <= rowX + rowW && my >= saveRy && my <= saveRy + saveRh) {
+                    File f = newAutoSaveFile();
+                    saveToFile(f);
+                    String nm = f.getName().substring(0, f.getName().length() - ".properties".length());
+                    chatMsg("Сохранено: " + nm);
+                    return;
+                }
+                curY += ROW * s;
+
+                List<File> cfgs = filteredConfigs();
+                for (int i = 0, n = cfgs.size(); i < n; i++) {
+                    File f = cfgs.get(i);
+                    float ry = curY + 2 * s;
+                    float rh = (ROW - 4) * s;
+                    if (mx >= rowX && mx <= rowX + rowW && my >= ry && my <= ry + rh) {
+                        String nm = f.getName().substring(0, f.getName().length() - ".properties".length());
+                        if (button == 0) {
+                            loadFromFile(f, true);
+                            chatMsg("Загружен слот: " + nm);
+                        } else if (button == 1) {
+                            if (f.delete()) chatMsg("Слот удалён: " + nm);
+                            else chatMsg("Не удалось удалить: " + nm);
+                        }
+                        return;
+                    }
+                    curY += ROW * s;
+                }
+                return;
+            }
+
+            // Модульный список
+            List<Module> rows = visible();
             float curY = listTop - scroll;
             for (int ri = 0, rn = rows.size(); ri < rn; ri++) {
                 Module m = rows.get(ri);
@@ -2765,9 +2910,8 @@ public class FuncorVisuals {
                         return;
                     }
 
-                    if (button == 0) {
-                        m.toggle();
-                    } else if (button == 1 && !m.settings.isEmpty()) {
+                    if (button == 0) m.toggle();
+                    else if (button == 1 && !m.settings.isEmpty()) {
                         boolean cur = isExpanded(m);
                         expanded.put(m.name, !cur);
                     }
@@ -2796,10 +2940,8 @@ public class FuncorVisuals {
                                 }
                                 if (m == THEMES_MOD && st.name.equalsIgnoreCase("Theme")) {
                                     themeIndex = st.cycleIndex % THEMES.length;
-                                    saveConfig();
-                                } else {
-                                    saveConfig();
                                 }
+                                saveConfig();
                             }
                             return;
                         }
@@ -2839,15 +2981,15 @@ public class FuncorVisuals {
         }
 
         @Override
-        public void onGuiClosed() {
-            saveConfig();
-        }
+        public void onGuiClosed() { saveConfig(); }
 
         @Override
-        public boolean doesGuiPauseGame() {
-            return false;
-        }
+        public boolean doesGuiPauseGame() { return false; }
     }
+
+    // ------------------------------------------------------------------
+    // Главное меню
+    // ------------------------------------------------------------------
 
     static ResourceLocation nebulaLoc;
     static boolean nebulaTried;
@@ -2910,9 +3052,7 @@ public class FuncorVisuals {
             GlStateManager.bindTexture(dt.getGlTextureId());
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-        } catch (Throwable t) {
-            nebulaLoc = null;
-        }
+        } catch (Throwable t) { nebulaLoc = null; }
     }
 
     static long introStart = -1;
@@ -3015,8 +3155,8 @@ public class FuncorVisuals {
             rtextC(titlePx, 1, title, W / 2, titleY, 0xFFFFFFFF);
 
             int subPx = Math.round(8.5f * sf);
-            rtextC(subPx, 0, "client for 1.12.2", W / 2 + Math.round(sf), titleY + Math.round(18 * sf), 0xFF000000);
-            rtextC(subPx, 0, "client for 1.12.2", W / 2, titleY + Math.round(17 * sf), 0xFFD5DBEE);
+            rtextC(subPx, 0, "visual client for 1.12.2", W / 2 + Math.round(sf), titleY + Math.round(18 * sf), 0xFF000000);
+            rtextC(subPx, 0, "visual client for 1.12.2", W / 2, titleY + Math.round(17 * sf), 0xFFD5DBEE);
 
             float lw = 140f * sf * (0.8f + 0.2f * (float) Math.sin(now / 700.0));
             rrect(W / 2f - lw / 2f, titleY + 27 * sf, W / 2f + lw / 2f, titleY + 29.2f * sf,
@@ -3063,9 +3203,7 @@ public class FuncorVisuals {
         }
 
         @Override
-        public boolean doesGuiPauseGame() {
-            return false;
-        }
+        public boolean doesGuiPauseGame() { return false; }
     }
 
     static class FlatButton extends GuiButton {
@@ -3086,18 +3224,14 @@ public class FuncorVisuals {
 
             rawBegin();
 
-            // Shadow
             rrect(x1 + 1 * sf, y1 + 2 * sf, x2 + 1 * sf, y2 + 2 * sf, 6 * sf, 0xA0000000);
 
-            // Visible border (accent tint at rest, full accent on hover)
             int border = hovered ? acc : withAlpha(acc, 0.6f);
             rrect(x1, y1, x2, y2, 6 * sf, border);
 
-            // Visible inner fill (dark blue-gray, brighter than nebula bg)
             int fill = hovered ? 0xE62A3050 : 0xE61A1E2E;
             rrect(x1 + thh, y1 + thh, x2 - thh, y2 - thh, Math.max(1f, 6 * sf - thh), fill);
 
-            // Text
             int txtCol = hovered ? 0xFFFFFFFF : 0xFFDDE3F5;
             int cx = Math.round((x1 + x2) / 2f);
             int cy = Math.round((y1 + y2) / 2f);
