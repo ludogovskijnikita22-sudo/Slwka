@@ -1,5 +1,6 @@
 package funcor.visuals;
 
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -460,7 +461,7 @@ public class Sora {
         }
 
         @Override
-        protected void mouseClicked(int mouseX, int mouseY, int mouseButton) {
+        protected void mouseClicked(int mouseX, int mouseY, int mouseButton) throws IOException {
             int w = 520, h = 300;
             int x = (width - w) / 2;
             int y = (height - h) / 2;
