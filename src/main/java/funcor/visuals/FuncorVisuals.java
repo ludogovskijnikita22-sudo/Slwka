@@ -832,7 +832,7 @@ public class FuncorVisuals {
     static double skyViewerX, skyViewerY, skyViewerZ;
 
     // ==================================================================
-    // China Hat (конус над головой игрока)
+    // China Hat
     // ==================================================================
 
     private void renderChinaHat(float pt) {
@@ -873,7 +873,6 @@ public class FuncorVisuals {
 
         int seg = 16;
 
-        // Боковые грани
         buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
         for (int i = 0; i < seg; i++) {
             double a1 = (i / (double) seg) * Math.PI * 2.0 + rot;
@@ -889,7 +888,6 @@ public class FuncorVisuals {
         }
         ts.draw();
 
-        // Основание
         buf.begin(GL11.GL_TRIANGLES, DefaultVertexFormats.POSITION_COLOR);
         for (int i = 0; i < seg; i++) {
             double a1 = (i / (double) seg) * Math.PI * 2.0 + rot;
@@ -905,7 +903,6 @@ public class FuncorVisuals {
         }
         ts.draw();
 
-        // Обводка: рёбра от вершины и окружность основания
         GL11.glLineWidth(1.5f);
         buf.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
         for (int i = 0; i < seg; i++) {
@@ -1788,11 +1785,11 @@ public class FuncorVisuals {
         resetGlState();
     }
 
-    // Безопасное имя слота: не трогаем getRegistryName()/getPath() — они могли отсутствовать в маппингах
+    // Безопасно: только ItemStack.getDisplayName(), без getUnlocalizedName()/getPath()
     static String armorName(ItemStack st) {
         String s = null;
         try {
-            s = st.getItem().getUnlocalizedName();
+            s = st.getDisplayName();
         } catch (Throwable ignored) {}
         if (s == null) s = "";
         s = s.toLowerCase(Locale.ROOT);
