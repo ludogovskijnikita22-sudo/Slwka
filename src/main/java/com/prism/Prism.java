@@ -117,7 +117,6 @@ public class Prism {
             ClientRegistry.registerKeyBinding(keyMenu);
             ClientRegistry.registerKeyBinding(keyHud);
 
-            // Модули (HUD включён по умолчанию)
             Module mHud = new Module("HUD");
             mHud.enabled = true;
             Prism.modules.add(mHud);
@@ -161,7 +160,6 @@ public class Prism {
             Minecraft mc = Minecraft.getMinecraft();
             if (mc.gameSettings == null) return;
 
-            // Fullbright
             boolean fbOn = false;
             for (Module m : Prism.modules) {
                 if (m.name.equals("Fullbright") && m.enabled) { fbOn = true; break; }
@@ -177,7 +175,6 @@ public class Prism {
                 fullbrightActive = false;
             }
 
-            // Smooth Camera
             boolean scOn = false;
             for (Module m : Prism.modules) {
                 if (m.name.equals("Smooth Camera") && m.enabled) { scOn = true; break; }
@@ -243,7 +240,6 @@ public class Prism {
             int alpha = (int) (hudAlpha * 255);
             if (alpha <= 0) return;
 
-            // Логотип-плашка
             String logo = "Prism";
             int logoW = mc.fontRenderer.getStringWidth(logo);
             int badgeW = logoW + 20;
@@ -256,7 +252,6 @@ public class Prism {
             mc.fontRenderer.drawString(logo, badgeX + 10, badgeY + 6,
                     (alpha << 24) | 0xFFFFFF);
 
-            // Список включённых модулей
             int modY = badgeY + badgeH + 4;
             for (Module m : Prism.modules) {
                 if (!m.enabled || m.name.equals("HUD")) continue;
@@ -268,7 +263,6 @@ public class Prism {
                 modY += 20;
             }
 
-            // FPS + координаты
             int fps = Minecraft.getDebugFPS();
             int px = (int) mc.player.posX;
             int py = (int) mc.player.posY;
@@ -388,7 +382,6 @@ public class Prism {
             int w = sr.getScaledWidth();
             int h = sr.getScaledHeight();
 
-            // Фон
             float zoom = 1.04f - 0.04f * openEase;
             int bgAlpha = (int) (openEase * 255);
             if (bgAlpha > 0) {
@@ -397,11 +390,9 @@ public class Prism {
                         w, h, zoom, (bgAlpha << 24) | 0xFFFFFF);
             }
 
-            // Затемнение
             RenderUtils.drawRoundedRect(0, 0, w, h, 0,
                     ((int) (0x55 * openEase) << 24));
 
-            // Масштаб контента
             float contentScale = 0.92f + 0.08f * openEase;
 
             GlStateManager.pushMatrix();
@@ -409,12 +400,10 @@ public class Prism {
             GlStateManager.scale(contentScale, contentScale, 1f);
             GlStateManager.translate(-w / 2f, -h / 2f, 0);
 
-            // Преобразование мыши в локальные координаты (для hit-test)
             float invScale = 1f / contentScale;
             float lmx = (mouseX - w / 2f) * invScale + w / 2f;
             float lmy = (mouseY - h / 2f) * invScale + h / 2f;
 
-            // ----- Левая панель -----
             float leftX = 40;
             float leftY = 60;
             float leftW = 220;
@@ -425,7 +414,6 @@ public class Prism {
             RenderUtils.drawRoundedRect(leftX, leftY, leftW, leftH, 12,
                     ((int) (0xAA * openEase) << 24) | 0x120E24);
 
-            // Пульсирующее свечение за логотипом
             float pulse = (float) (Math.sin(now / 500.0) * 0.5 + 0.5);
             float glowSize = 44 + 10 * pulse;
             int glowAlpha = (int) ((0.15f + 0.25f * pulse) * 255 * openEase);
@@ -435,7 +423,6 @@ public class Prism {
                     glowSize, glowSize, glowSize / 2f,
                     (glowAlpha << 24) | 0xA78BFA);
 
-            // Логотип
             String logo = "PRISM";
             int logoW = fontRenderer.getStringWidth(logo);
             fontRenderer.drawString(logo,
@@ -443,7 +430,6 @@ public class Prism {
                     (int) (leftY + 16),
                     ((int) (openEase * 255) << 24) | 0xE8D8FF);
 
-            // Вкладки
             for (int i = 0; i < TABS.length; i++) {
                 float tabY = leftY + 80 + i * 40;
                 String key = "tab_" + i;
@@ -472,7 +458,6 @@ public class Prism {
                         textColor);
             }
 
-            // ----- Правая панель -----
             float rightX = leftX + leftW + 20;
             float rightY = 60;
             float rightW = w - rightX - 40;
@@ -483,7 +468,6 @@ public class Prism {
             RenderUtils.drawRoundedRect(rightX, rightY, rightW, rightH, 12,
                     ((int) (0xAA * openEase) << 24) | 0x120E24);
 
-            // Слайд контента при смене вкладки
             float tabT = RenderUtils.clamp(
                     (now - tabChangeTime) / 200f, 0f, 1f);
             float slideX = (1f - RenderUtils.easeOutCubic(tabT)) * 20f;
@@ -515,7 +499,6 @@ public class Prism {
                         (int) (y + 16),
                         ((int) (openEase * 255) << 24) | 0xE0D8FF);
 
-                // Тумблер
                 float swW = 40, swH = 20;
                 float swX = modX + modW - swW - 16;
                 float swY = y + (modH - swH) / 2f;
@@ -531,7 +514,6 @@ public class Prism {
                         ((int) (openEase * 255) << 24) | 0xFFFFFF);
             }
 
-            // Нижняя подсказка
             String hint = "Right Shift — закрыть";
             int hintW = fontRenderer.getStringWidth(hint);
             fontRenderer.drawString(hint,
@@ -569,7 +551,6 @@ public class Prism {
 
             float leftX = 40, leftY = 60, leftW = 220;
 
-            // Вкладки
             for (int i = 0; i < TABS.length; i++) {
                 float tabY = leftY + 80 + i * 40;
                 if (lmx >= leftX + 10 && lmx <= leftX + leftW - 10
@@ -583,7 +564,6 @@ public class Prism {
                 }
             }
 
-            // Модули
             float rightX = leftX + leftW + 20;
             float rightY = 60;
             float rightW = w - rightX - 40;
@@ -702,28 +682,24 @@ public class Prism {
                 buf.begin(GL11.GL_TRIANGLE_FAN, DefaultVertexFormats.POSITION);
                 buf.pos(x + w / 2.0, y + h / 2.0, 0).endVertex();
 
-                // Top-left (180° -> 270°)
                 double tlx = x + rr, tly = y + rr;
                 for (int i = 0; i <= seg; i++) {
                     double ang = Math.PI + (Math.PI / 2) * i / seg;
                     buf.pos(tlx + Math.cos(ang) * rr,
                             tly + Math.sin(ang) * rr, 0).endVertex();
                 }
-                // Top-right (270° -> 360°)
                 double trx = x + w - rr, try_ = y + rr;
                 for (int i = 0; i <= seg; i++) {
                     double ang = 3 * Math.PI / 2 + (Math.PI / 2) * i / seg;
                     buf.pos(trx + Math.cos(ang) * rr,
                             try_ + Math.sin(ang) * rr, 0).endVertex();
                 }
-                // Bottom-right (0° -> 90°)
                 double brx = x + w - rr, bry = y + h - rr;
                 for (int i = 0; i <= seg; i++) {
                     double ang = (Math.PI / 2) * i / seg;
                     buf.pos(brx + Math.cos(ang) * rr,
                             bry + Math.sin(ang) * rr, 0).endVertex();
                 }
-                // Bottom-left (90° -> 180°)
                 double blx = x + rr, bly = y + h - rr;
                 for (int i = 0; i <= seg; i++) {
                     double ang = Math.PI / 2 + (Math.PI / 2) * i / seg;
@@ -777,7 +753,6 @@ public class Prism {
 
                 buf.begin(GL11.GL_TRIANGLE_FAN, DefaultVertexFormats.POSITION_COLOR);
 
-                // Центр
                 double cx = x + w / 2.0, cy = y + h / 2.0;
                 buf.pos(cx, cy, 0).color(
                         (tr + br) / 2f, (tg + bg) / 2f,
@@ -841,34 +816,28 @@ public class Prism {
             double innerR = Math.max(0, rr - thickness);
             int seg = 12;
 
-            // 4 дуги
             drawArcStrip(buf, x + rr,     y + rr,     rr, innerR, Math.PI,       Math.PI * 1.5, seg);
             drawArcStrip(buf, x + w - rr, y + rr,     rr, innerR, Math.PI * 1.5, Math.PI * 2.0, seg);
             drawArcStrip(buf, x + w - rr, y + h - rr, rr, innerR, 0,             Math.PI * 0.5, seg);
             drawArcStrip(buf, x + rr,     y + h - rr, rr, innerR, Math.PI * 0.5, Math.PI,       seg);
 
-            // 4 прямых отрезка
             buf.begin(GL11.GL_QUADS, DefaultVertexFormats.POSITION);
 
-            // Top
             buf.pos(x + rr, y,               0).endVertex();
             buf.pos(x + w - rr, y,           0).endVertex();
             buf.pos(x + w - rr, y + thickness, 0).endVertex();
             buf.pos(x + rr, y + thickness,   0).endVertex();
 
-            // Bottom
             buf.pos(x + rr, y + h - thickness, 0).endVertex();
             buf.pos(x + w - rr, y + h - thickness, 0).endVertex();
             buf.pos(x + w - rr, y + h,         0).endVertex();
             buf.pos(x + rr, y + h,             0).endVertex();
 
-            // Left
             buf.pos(x, y + rr,             0).endVertex();
             buf.pos(x + thickness, y + rr, 0).endVertex();
             buf.pos(x + thickness, y + h - rr, 0).endVertex();
             buf.pos(x, y + h - rr,         0).endVertex();
 
-            // Right
             buf.pos(x + w - thickness, y + rr,     0).endVertex();
             buf.pos(x + w, y + rr,                 0).endVertex();
             buf.pos(x + w, y + h - rr,             0).endVertex();
@@ -982,7 +951,8 @@ public class Prism {
             try {
                 IResourceManager rm =
                         Minecraft.getMinecraft().getResourceManager();
-                return rm.resourceExists(tex);
+                rm.getResource(tex);
+                return true;
             } catch (Exception e) {
                 return false;
             }
@@ -1020,7 +990,6 @@ public class Prism {
             drawRoundedRectGradient(0, 0, w, h / 2.0, 0, topColor, midColor);
             drawRoundedRectGradient(0, h / 2.0, w, h / 2.0, 0, midColor, botColor);
 
-            // Звёзды
             long now = System.currentTimeMillis();
             Random rand = new Random(12345L);
             for (int i = 0; i < 150; i++) {
