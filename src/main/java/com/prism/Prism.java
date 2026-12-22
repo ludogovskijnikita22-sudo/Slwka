@@ -4,10 +4,10 @@ package com.prism;
  * ╔══════════════════════════════════════════════════════════════════╗
  * ║  Prism — клиентский мод для Minecraft Forge 1.12.2               ║
  * ║                                                                  ║
- * ║  КУДА ПОЛОЖИТЬ ФОНОВУЮ КАРТИНКУ (bg.png):                        ║
+ * ║  ФОНОВАЯ КАРТИНКА (bg.png) ИСПОЛЬЗУЕТСЯ ТОЛЬКО В ГЛАВНОМ МЕНЮ:   ║
  * ║    src/main/resources/assets/prism/textures/gui/bg.png           ║
  * ║                                                                  ║
- * ║  Если файла нет — рисуется процедурный градиент со звёздами.     ║
+ * ║  В GuiPrism фон НЕ рисуется (как ты просил).                     ║
  * ╚══════════════════════════════════════════════════════════════════╝
  */
 
@@ -22,18 +22,25 @@ import java.util.Random;
 import javax.imageio.ImageIO;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.resources.IResource;
 import net.minecraft.client.resources.IResourceManager;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
 
+import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderLivingEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
@@ -191,6 +198,19 @@ public class Prism {
             }
         }
 
+        /* -------- Фон ТОЛЬКО в главном меню Minecraft -------- */
+
+        @SubscribeEvent
+        public void onBackground(GuiScreenEvent.BackgroundDrawnEvent event) {
+            if (!(event.getGui() instanceof GuiMainMenu)) return;
+            Minecraft mc = Minecraft.getMinecraft();
+            ScaledResolution sr = new ScaledResolution(mc);
+            RenderUtils.drawTexturedRoundedCover(
+                    new ResourceLocation("prism", "textures/gui/bg.png"),
+                    sr.getScaledWidth(), sr.getScaledHeight(),
+                    1.0f, 0xFFFFFFFF);
+        }
+
         /* -------- Кроссхейр -------- */
 
         @SubscribeEvent
@@ -235,7 +255,6 @@ public class Prism {
             if (hudAlpha < 0.01f) return;
 
             ScaledResolution sr = new ScaledResolution(mc);
-            int w = sr.getScaledWidth();
             int h = sr.getScaledHeight();
             int alpha = (int) (hudAlpha * 255);
             if (alpha <= 0) return;
@@ -282,6 +301,76 @@ public class Prism {
             mc.fontRenderer.drawString(info2, infoX + 8, infoY + 16,
                     (alpha << 24) | 0xE0D8FF);
         }
+
+        /* -------- Наймтеги: игроки -------- */
+
+        @SubscribeEvent
+        public void onRenderPlayerName(RenderPlayerEvent.Specials.Post event) {
+            EntityPlayer player = event.getEntityPlayer();
+            if (player == null) return;
+            renderCustomNametag(player, event.getX(), event.getY(), event.getZ());
+        }
+
+        /* -------- Наймтеги: мобы -------- */
+
+        @SubscribeEvent
+        public void onRenderLivingName(RenderLivingEvent.Specials.Post event) {
+            EntityLivingBase entity = event.getEntity();
+            if (entity instanceof EntityPlayer) return;
+            renderCustomNametag(entity, event.getX(), event.getY(), event.getZ());
+        }
+
+        private void renderCustomNametag(EntityLivingBase entity,
+                                         double x, double y, double z) {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.player == null || entity == null) return;
+            if (entity == mc.player) return;
+
+            String name = entity.getName();
+            float health = entity.getHealth();
+            float maxHealth = entity.getMaxHealth();
+
+            RenderManager rm = mc.getRenderManager();
+            if (rm == null || rm.options == null || rm.options.hideGUI) return;
+
+            GlStateManager.pushMatrix();
+            GlStateManager.translate((float) x,
+                    (float) y + entity.height + 0.5F,
+                    (float) z);
+            GlStateManager.rotate(-rm.playerViewY, 0.0F, 1.0F, 0.0F);
+            GlStateManager.rotate((rm.options.thirdPersonView == 2 ? -1 : 1)
+                    * rm.playerViewX, 1.0F, 0.0F, 0.0F);
+            GlStateManager.scale(-0.025F, -0.025F, 0.025F);
+            GlStateManager.disableLighting();
+            GlStateManager.depthMask(false);
+            GlStateManager.enableBlend();
+            GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
+            GlStateManager.disableTexture2D();
+
+            int nameW = mc.fontRenderer.getStringWidth(name);
+            int padX = 8;
+            int boxW = nameW + padX * 2;
+            int boxH = 22;
+
+            RenderUtils.drawRoundedRectGradient(-boxW / 2f, -boxH,
+                    boxW, boxH, 6,
+                    0xCC1E1838, 0xCC0B0A2E);
+
+            float hpPct = Math.max(0f, Math.min(1f, health / maxHealth));
+            int hpColor = RenderUtils.interpolateColor(0xF472B6, 0xA78BFA, hpPct);
+            RenderUtils.drawRoundedRect(-boxW / 2f + 4, -6, boxW - 8, 3, 1.5,
+                    0xCC444444);
+            RenderUtils.drawRoundedRect(-boxW / 2f + 4, -6,
+                    (boxW - 8) * hpPct, 3, 1.5, hpColor);
+
+            GlStateManager.enableTexture2D();
+            mc.fontRenderer.drawStringWithShadow(name,
+                    -nameW / 2, -boxH + 4, 0xE8D8FF);
+            GlStateManager.depthMask(true);
+            GlStateManager.enableLighting();
+            GlStateManager.disableBlend();
+            GlStateManager.popMatrix();
+        }
     }
 
     /* ===================== Module ===================== */
@@ -306,7 +395,7 @@ public class Prism {
         public void onUpdate()  {}
     }
 
-    /* ===================== GuiPrism ===================== */
+    /* ===================== GuiPrism (без фоновой картинки) ===================== */
 
     @SideOnly(Side.CLIENT)
     public static class GuiPrism extends GuiScreen {
@@ -360,8 +449,6 @@ public class Prism {
         @Override
         public boolean doesGuiPauseGame() { return false; }
 
-        /* ---------- Рендер ---------- */
-
         @Override
         public void drawScreen(int mouseX, int mouseY, float partialTicks) {
             long now = System.currentTimeMillis();
@@ -382,16 +469,9 @@ public class Prism {
             int w = sr.getScaledWidth();
             int h = sr.getScaledHeight();
 
-            float zoom = 1.04f - 0.04f * openEase;
-            int bgAlpha = (int) (openEase * 255);
-            if (bgAlpha > 0) {
-                RenderUtils.drawTexturedRoundedCover(
-                        new ResourceLocation("prism", "textures/gui/bg.png"),
-                        w, h, zoom, (bgAlpha << 24) | 0xFFFFFF);
-            }
-
+            // Затемнение фона игры (без картинки)
             RenderUtils.drawRoundedRect(0, 0, w, h, 0,
-                    ((int) (0x55 * openEase) << 24));
+                    ((int) (0x88 * openEase) << 24));
 
             float contentScale = 0.92f + 0.08f * openEase;
 
@@ -526,8 +606,6 @@ public class Prism {
             super.drawScreen(mouseX, mouseY, partialTicks);
         }
 
-        /* ---------- Клик ---------- */
-
         @Override
         protected void mouseClicked(int mouseX, int mouseY, int mouseButton)
                 throws IOException {
@@ -586,8 +664,6 @@ public class Prism {
             super.mouseClicked(mouseX, mouseY, mouseButton);
         }
 
-        /* ---------- Утилиты GUI ---------- */
-
         private List<Module> getModulesForTab(int tab) {
             List<Module> res = new ArrayList<Module>();
             for (Module m : Prism.modules) {
@@ -617,8 +693,6 @@ public class Prism {
         private static final Map<ResourceLocation, int[]> IMG_DIM_CACHE =
                 new HashMap<ResourceLocation, int[]>();
 
-        /* -------- lerp / ease -------- */
-
         public static float lerp(float a, float b, float t) {
             return a + (b - a) * t;
         }
@@ -647,8 +721,6 @@ public class Prism {
             int b2 = (int) (bA + (bB - bA) * t);
             return (a2 << 24) | (r2 << 16) | (g2 << 8) | b2;
         }
-
-        /* -------- Скруглённый прямоугольник (solid) -------- */
 
         public static void drawRoundedRect(double x, double y, double w, double h,
                                            double radius, int color) {
@@ -713,8 +785,6 @@ public class Prism {
             GlStateManager.color(1f, 1f, 1f, 1f);
             GlStateManager.popMatrix();
         }
-
-        /* -------- Скруглённый прямоугольник (gradient) -------- */
 
         public static void drawRoundedRectGradient(double x, double y,
                                                    double w, double h,
@@ -791,8 +861,6 @@ public class Prism {
             }
         }
 
-        /* -------- Скруглённая обводка -------- */
-
         public static void drawRoundedOutline(double x, double y, double w, double h,
                                               double radius, double thickness,
                                               int color) {
@@ -865,8 +933,6 @@ public class Prism {
             tess.draw();
         }
 
-        /* -------- Мягкая тень -------- */
-
         public static void drawSoftShadow(double x, double y, double w, double h,
                                           double radius, int color) {
             int baseA = (color >> 24) & 0xFF;
@@ -882,8 +948,6 @@ public class Prism {
                         (layerA << 24) | rgb);
             }
         }
-
-        /* -------- Текстура с cover-масштабированием -------- */
 
         public static void drawTexturedRoundedCover(ResourceLocation tex,
                                                     int screenW, int screenH,
@@ -976,8 +1040,6 @@ public class Prism {
                 return dims;
             }
         }
-
-        /* -------- Fallback-фон (ночное небо) -------- */
 
         public static void drawFallbackBackground(int w, int h, float alpha) {
             int a = (int) (alpha * 255);
